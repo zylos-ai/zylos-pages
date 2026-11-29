@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-11-29
+
+### Fixed
+
+- Image previews preserve the original aspect ratio when the page applies
+  an image width style such as `img { width: 100% }` (#213).
+
 ## [0.19.0] - 2026-11-18
 
 ### Added
