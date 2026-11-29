@@ -120,6 +120,8 @@
       copy.draggable = false;
       var width = node.naturalWidth || rect.width, height = node.naturalHeight || rect.height;
       copy.width = Math.round(width); copy.height = Math.round(height);
+      copy.style.width = width + 'px';
+      copy.style.height = height + 'px';
     } else {
       // Keep the id: Mermaid and many pages style SVG through #id selectors. The viewer is
       // appended after the page, so getElementById still finds the original first.
