@@ -93,7 +93,23 @@
   more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-controls', 'annotation-more-menu');
   const menu = element('div', 'annotation-menu'); menu.id = 'annotation-more-menu'; menu.hidden = true;
   moreWrap.append(menu);
+  // Annotations are usually one-off feedback: after copying, offer to clear them, or clear at once when chosen.
+  const autoClearKey = 'zylos-pages:annotations:clear-after-copy';
+  const autoClearOption = element('label', 'annotation-menu-option');
+  const autoClearBox = element('input'); autoClearBox.type = 'checkbox';
+  autoClearOption.append(autoClearBox, element('span', '', 'Clear after copying'));
+  menu.append(autoClearOption);
+  autoClearBox.addEventListener('change', () => {
+    setAutoClear(autoClearBox.checked); closeMenu();
+    status.textContent = autoClear() ? 'Annotations will be cleared after each copy' : 'Annotations are kept after copying';
+  });
   const clear = button('Clear all', () => { closeMenu(); confirmClear(); }, menu, 'annotation-danger');
+  function autoClear() { try { return window.localStorage.getItem(autoClearKey) === '1'; } catch { return false; } }
+  function setAutoClear(on) {
+    try { if (on) window.localStorage.setItem(autoClearKey, '1'); else window.localStorage.removeItem(autoClearKey); } catch {}
+    autoClearBox.checked = autoClear();
+  }
+  autoClearBox.checked = autoClear();
   function closeMenu() { menu.hidden = true; more.setAttribute('aria-expanded', 'false'); }
   document.addEventListener('click', event => { if (!moreWrap.contains(event.target)) closeMenu(); });
   moreWrap.addEventListener('keydown', event => {
@@ -164,6 +180,7 @@
   let markdownObserver, mutationTimer;
   let port = null, generation = '', portReady = false, handshakeTimer, rateTime = 0, rateCount = 0;
   const locations = new Map();
+  const sections = new Map();
   let activeIds = new Set();
   try {
     if (unavailable) throw new Error('unavailable');
@@ -309,12 +326,13 @@
     confirmationAnchor = null; confirmationRecordId = null;
     if (restore) (anchor || closeButton).focus({ preventScroll: true });
   }
-  function ask(text, action, anchor, label = 'Delete') {
+  function ask(text, action, anchor, label = 'Delete', { extra = null, cancelLabel = 'Cancel' } = {}) {
     dismissEditor(); closePreview(); clearCandidate();
     showPanel(); confirmText.textContent = text; confirmActions.replaceChildren();
+    confirmation.replaceChildren(confirmText, ...(extra ? [extra] : []), confirmActions);
     confirmationAnchor = anchor;
     confirmationRecordId = anchor.closest('.annotation-item')?.dataset.annotationId || null;
-    const cancel = button('Cancel', () => closeConfirmation(), confirmActions);
+    const cancel = button(cancelLabel, () => closeConfirmation(), confirmActions);
     button(label, () => {
       try { action(); closeConfirmation(false); refresh(); closeButton.focus({ preventScroll: true }); }
       catch (error) { report(error); }
@@ -394,6 +412,7 @@
         if (record.kind === 'element') { locations.set(record.id, core.resolveElement(root, record) ? 'matched' : 'unmatched'); continue; }
         const range = core.rangeForAnchor(index, record);
         locations.set(record.id, range ? 'matched' : 'unmatched');
+        if (range) sections.set(record.id, core.sectionPath(root, range.startContainer)); else sections.delete(record.id);
         if (range) ranges.push(range);
       }
       if (window.CSS?.highlights && window.Highlight) CSS.highlights.set('pages-annotations', new Highlight(...ranges));
@@ -465,15 +484,33 @@
     picking = false; pickAnchor = pickRect = null; pickBar.hidden = true; pick.setAttribute('aria-pressed', 'false');
     if (picker) picker.stop(); else send({ type: 'pick-stop' });
   }
+  // The exact stored entries behind a prompt: clearing them later skips anything added or edited since.
+  function copiedEntries() { return store ? records.map(record => ({ key: store.prefix + record.id, value: JSON.stringify(record) })) : []; }
+  function afterCopy(entries) {
+    if (!store || !entries.length) return;
+    if (autoClear()) {
+      try { const removed = store.clear(entries); refresh(); status.textContent = `Prompt copied; ${removed} annotation(s) cleared`; }
+      catch (error) { report(error); }
+      return;
+    }
+    const option = element('label', 'annotation-confirm-option');
+    const always = element('input'); always.type = 'checkbox';
+    option.append(always, element('span', '', 'Always clear after copying'));
+    ask(`Prompt copied. Clear these ${entries.length} annotation(s)?`, () => {
+      if (always.checked) setAutoClear(true);
+      store.clear(entries);
+    }, copy, 'Clear', { extra: option, cancelLabel: 'Keep' });
+  }
+  let previewEntries = [];
   function buildPrompt() {
     const documentUrl = host.dataset.documentUrl
       ? new URL(host.dataset.documentUrl, location.origin).href : '';
-    return core.exportMarkdown(records.map(record => ({ ...record, locationStatus: locations.get(record.id) })), documentUrl, document.title);
+    return core.exportMarkdown(records.map(record => ({ ...record, locationStatus: locations.get(record.id), section: sections.get(record.id) })), documentUrl, document.title);
   }
   function previewPrompt() {
     try {
       closeConfirmation(false); dismissEditor(); clearCandidate();
-      manualText.value = buildPrompt();
+      manualText.value = buildPrompt(); previewEntries = copiedEntries();
       resetCopyState();
       previewStatus.textContent = `${records.length} annotation(s)`;
       place(manual); manualText.focus({ preventScroll: true });
@@ -493,7 +530,8 @@
     const generation = ++quickGeneration;
     clearTimeout(quickTimer);
     let text;
-    try { text = buildPrompt(); } catch { status.textContent = 'Could not prepare a safe prompt.'; return; }
+    let entries;
+    try { text = buildPrompt(); entries = copiedEntries(); } catch { status.textContent = 'Could not prepare a safe prompt.'; return; }
     // Anything the clipboard cannot take falls back to the preview, never to silence.
     const fallback = (state, message) => {
       setQuickState('idle');
@@ -509,6 +547,7 @@
       if (generation !== quickGeneration) return;
       setQuickState('success'); status.textContent = `Prompt copied (${records.length} annotation(s))`;
       quickTimer = setTimeout(() => { if (generation === quickGeneration) setQuickState('idle'); }, 2000);
+      afterCopy(entries);
     } catch {
       if (generation !== quickGeneration) return;
       fallback('error', 'Clipboard unavailable. Select and copy the full prompt, or try again.');
@@ -537,6 +576,7 @@
       await navigator.clipboard.writeText(text);
       if (generation !== copyGeneration || manual.hidden) return;
       setCopyState('success'); previewStatus.textContent = 'Prompt copied';
+      afterCopy(previewEntries);
     } catch {
       if (generation !== copyGeneration || manual.hidden) return;
       setCopyState('error'); previewStatus.textContent = 'Clipboard unavailable. Select and copy the full prompt, or try again.';
@@ -559,7 +599,7 @@
     if (frame) { picking = false; pickAnchor = pickRect = null; pickBar.hidden = true; pick.setAttribute('aria-pressed', 'false'); }
     clearTimeout(handshakeTimer); port?.close(); port = null; portReady = false;
     frameSelectionId = null;
-    dismissEditor(); closePreview(); clearCandidate(); locations.clear();
+    dismissEditor(); closePreview(); clearCandidate(); locations.clear(); sections.clear();
   }
   function frameRect(rect, viewport) {
     if (!rect || !viewport || ![rect.x, rect.y, rect.width, rect.height, viewport.width, viewport.height].every(Number.isFinite)) return null;
@@ -613,7 +653,11 @@
         if (pending.edit) openEditor(pending.record, pending.record, rect);
       } else if (data.type === 'locations' && portReady && Array.isArray(data.items) && data.items.length <= core.LIMITS.records) {
         const ids = new Set(records.map(record => record.id));
-        for (const item of data.items) if (ids.has(item?.id) && ['matched', 'unmatched'].includes(item.status)) locations.set(item.id, item.status);
+        for (const item of data.items) {
+          if (!ids.has(item?.id) || !['matched', 'unmatched'].includes(item.status)) continue;
+          locations.set(item.id, item.status);
+          if (item.status === 'matched' && core.validSection(item.section)) sections.set(item.id, [...item.section]); else sections.delete(item.id);
+        }
         showLocations();
       }
     };

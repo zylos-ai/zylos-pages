@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- After a prompt is copied, the annotation panel asks whether to clear the
+  copied annotations (Keep / Clear). Ticking "Always clear after copying"
+  clears them right after each later copy; "Clear after copying" in the More
+  menu turns this on or off for all pages in this browser. Only the copied
+  annotations are cleared; any added or edited since stay (#212).
+- Copied prompts name the section a quoted passage sits in, e.g.
+  「Pricing › Plans」里的原文, on Markdown and HTML pages (#212).
+
 ### Fixed
 
 - The "Download file" button on attachment pages shows white text again instead of

@@ -413,6 +413,7 @@ test('annotations persist and manage Markdown and opaque HTML without backend ca
       await page.locator('#annotation-copy-text').waitFor({ state: 'visible' });
       const prompt = await page.locator('#annotation-copy-text').inputValue();
       assert.match(prompt, /Opaque sandbox text supports local annotations\./);
+      assert.ok(prompt.includes('1. 「HTML annotation fixture」里的原文：'), 'a located quote names the section it sits in');
       assert.ok(prompt.includes(privateComment));
       assert.ok(prompt.includes(`${origin}/p/annotations-html`));
       const childMessages = await restoredFrame.evaluate(() => JSON.stringify(window.annotationMessages));
@@ -423,10 +424,42 @@ test('annotations persist and manage Markdown and opaque HTML without backend ca
       await snapshot(page, evidenceDir, `${label}-html`);
       await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
       await snapshot(page, evidenceDir, `${label}-html-dark`);
+      // A successful copy offers to clear exactly the copied annotations; anything added meanwhile stays.
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } }));
+      await page.locator('.annotation-panel > .annotation-heading').getByRole('button', { name: 'Copy Prompt', exact: true }).click();
+      const afterCopy = page.locator('.annotation-confirmation');
+      await afterCopy.waitFor({ state: 'visible' });
+      assert.equal(await afterCopy.locator('p').innerText(), 'Prompt copied. Clear these 1 annotation(s)?');
+      await page.evaluate(() => {
+        const host = document.getElementById('pages-annotations');
+        const store = PagesAnnotationsCore.createStore(localStorage, { baseNamespace: host.dataset.baseNamespace, viewerScope: host.dataset.viewerScope, pageId: host.dataset.pageId });
+        store.add(store.read().records[0], 'Added after copying');
+        window.dispatchEvent(new StorageEvent('storage', { key: store.prefix }));
+      });
+      await count(page, 2);
+      await afterCopy.getByRole('checkbox', { name: 'Always clear after copying' }).check();
+      await afterCopy.getByRole('button', { name: 'Clear', exact: true }).click();
+      await count(page, 1);
+      assert.equal(await page.locator('.annotation-comment').innerText(), 'Added after copying');
+      // "Always" makes the next copy clear at once, and the More menu turns it back off.
+      // The copied state relabels the copy button after 2s, which shifts the More button; let it settle first.
+      await page.locator('.annotation-panel > .annotation-heading .annotation-quick-copy[data-copy-state="idle"]').waitFor();
       await page.getByRole('button', { name: 'More actions', exact: true }).click();
-      await page.getByRole('button', { name: 'Clear all', exact: true }).click();
-      await page.locator('.annotation-confirmation').getByRole('button', { name: 'Delete all', exact: true }).click();
+      const autoClear = page.getByRole('checkbox', { name: 'Clear after copying' });
+      assert.equal(await autoClear.isChecked(), true);
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme);
+        await page.screenshot({ path: path.join(evidenceDir, `${label}-menu-clear-after-copy-${theme}.png`) });
+      }
+      await page.keyboard.press('Escape');
+      await page.locator('.annotation-panel > .annotation-heading').getByRole('button', { name: 'Copy Prompt', exact: true }).click();
       await count(page, 0);
+      assert.equal(await afterCopy.isVisible(), false);
+      assert.match(await page.locator('.annotation-status[role="status"]').innerText(), /Prompt copied; 1 annotation\(s\) cleared/);
+      await page.locator('.annotation-panel > .annotation-heading .annotation-quick-copy[data-copy-state="idle"]').waitFor();
+      await page.getByRole('button', { name: 'More actions', exact: true }).click();
+      await autoClear.uncheck();
+      assert.equal(await page.evaluate(() => localStorage.getItem('zylos-pages:annotations:clear-after-copy')), null);
       await page.goto(`${origin}/p/annotations-disabled`);
       await page.getByRole('button', { name: 'Annotations unavailable', exact: true }).waitFor();
       await page.getByRole('button', { name: 'Annotations unavailable', exact: true }).click();

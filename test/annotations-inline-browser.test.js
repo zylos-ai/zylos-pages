@@ -245,7 +245,7 @@ test('inline editor dismisses drafts, preserves edits, and previews the full cop
         }
         await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), width === 320 ? 'light' : 'dark');
         await preview.getByRole('button', { name: 'Copy Prompt', exact: true }).click();
-        await preview.getByRole('button', { name: 'Copied', exact: true }).waitFor();
+        await keepAfterCopy(page, evidenceDir && path.join(evidenceDir, `copy-success-${kind}-${width}.png`));
         assert.deepEqual(await page.evaluate(() => window.inlineCopies), [text], 'Copy Prompt copies exactly the displayed full preview');
         const copyButton = preview.locator('.annotation-actions button');
         const copyWidth = (await copyButton.boundingBox()).width;
@@ -254,17 +254,15 @@ test('inline editor dismisses drafts, preserves edits, and previews the full cop
         assert.equal(await copyButton.innerText(), 'Copying...');
         assert.equal(await copyButton.isDisabled(), true);
         assert.equal(await copyButton.getAttribute('aria-busy'), 'true');
+        assert.equal((await copyButton.boundingBox()).width, copyWidth, 'copy states keep a stable button width');
         await copyButton.dispatchEvent('click');
         assert.equal(await page.evaluate(() => window.inlineCopyAttempts), 2, 'pending copy rejects duplicate activation');
-        if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, `copy-pending-${kind}-${width}.png`) });
-        await page.evaluate(() => window.inlineCopyResult.resolve());
-        await preview.getByRole('button', { name: 'Copied', exact: true }).waitFor();
-        assert.equal(await copyButton.isDisabled(), false);
-        assert.equal((await copyButton.boundingBox()).width, copyWidth, 'copy states keep a stable button width');
         await page.emulateMedia({ reducedMotion: 'reduce' });
         assert.equal(await copyButton.locator('svg').evaluate(node => getComputedStyle(node).animationName), 'none');
         await page.emulateMedia({ reducedMotion: 'no-preference' });
-        if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, `copy-success-${kind}-${width}.png`) });
+        if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, `copy-pending-${kind}-${width}.png`) });
+        await page.evaluate(() => window.inlineCopyResult.resolve());
+        await keepAfterCopy(page);
         await page.evaluate(() => { window.inlineCopyMode = 'reject'; });
         await copyButton.click();
         await preview.getByRole('button', { name: 'Copy failed', exact: true }).waitFor();
@@ -279,10 +277,11 @@ test('inline editor dismisses drafts, preserves edits, and previews the full cop
           await page.evaluate(result => window.inlineCopyResult[result](), outcome);
           assert.equal(await copyButton.innerText(), 'Copy Prompt', 'old clipboard result cannot change a reopened preview');
           assert.equal(await preview.locator('.annotation-preview-status').innerText(), '1 annotation(s)');
+          assert.equal(await page.locator('.annotation-confirmation').isVisible(), false, 'a stale copy result never asks to clear');
         }
         await page.evaluate(() => { window.inlineCopyMode = ''; });
         await copyButton.click();
-        await preview.getByRole('button', { name: 'Copied', exact: true }).waitFor();
+        await keepAfterCopy(page);
         await preview.locator('#annotation-copy-text').evaluate(node => { node.value = 'x'.repeat(100001); });
         const attempts = await page.evaluate(() => window.inlineCopyAttempts);
         await copyButton.click();
@@ -301,6 +300,8 @@ test('inline editor dismisses drafts, preserves edits, and previews the full cop
         await page.locator('.annotation-launcher').click();
         assert.equal(await page.locator('.annotation-comment').innerText(), saved, 'saved edit persists across reload');
         const quick = page.locator('.annotation-panel > .annotation-heading .annotation-quick-copy');
+        // Wait until the document reports where the quote sits, so the prompt carries its section.
+        await page.waitForFunction(() => !document.querySelector('.annotation-item button')?.disabled);
         await quick.click();
         await page.locator('.annotation-panel').getByRole('button', { name: 'Copied', exact: true }).waitFor();
         assert.equal(await preview.isVisible(), false, 'one-click copy does not open the preview');
@@ -308,6 +309,7 @@ test('inline editor dismisses drafts, preserves edits, and previews the full cop
         assert.equal(await quick.getAttribute('data-copy-state'), 'success');
         assert.equal(await quick.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(22, 112, 71)', 'copied state turns green');
         if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, `quick-copy-success-${kind}-${width}.png`) });
+        await page.locator('.annotation-confirmation').getByRole('button', { name: 'Keep', exact: true }).click();
         await page.locator('.annotation-panel').getByRole('button', { name: 'Copy Prompt', exact: true }).waitFor({ timeout: 5000 });
         assert.equal(await quick.getAttribute('data-copy-state'), 'idle', 'copied feedback returns to idle');
         await page.evaluate(() => { window.inlineCopyMode = 'reject'; });
@@ -454,6 +456,25 @@ async function select(target, text) {
     getSelection().removeAllRanges(); getSelection().addRange(range);
     document.dispatchEvent(new Event('selectionchange'));
   }, text);
+}
+
+// A successful copy swaps the preview for the clear-after-copy question; Keep leaves the record, then the preview is reopened.
+async function keepAfterCopy(page, screenshot) {
+  const confirmation = page.locator('.annotation-confirmation');
+  await confirmation.waitFor({ state: 'visible' });
+  assert.equal(await confirmation.locator('p').innerText(), 'Prompt copied. Clear these 1 annotation(s)?');
+  if (screenshot) {
+    const current = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme);
+      await page.screenshot({ path: screenshot.replace(/\.png$/, `-${theme}.png`) });
+    }
+    await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), current);
+  }
+  await confirmation.getByRole('button', { name: 'Keep', exact: true }).click();
+  await count(page, 1);
+  await page.locator('.annotation-panel').getByRole('button', { name: 'Preview prompt', exact: true }).click();
+  await page.locator('#annotation-copy-text').waitFor({ state: 'visible' });
 }
 
 async function count(page, expected) {
