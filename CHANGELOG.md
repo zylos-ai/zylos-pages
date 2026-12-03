@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-03
+
 ### Added
 
 - After a prompt is copied, the annotation panel asks whether to clear the
@@ -15,7 +17,7 @@
 ### Fixed
 
 - The "Download file" button on attachment pages shows white text again instead of
-  link-colored text on the same purple background.
+  link-colored text on the same purple background (#215).
 
 ## [0.19.1] - 2026-11-29
 
