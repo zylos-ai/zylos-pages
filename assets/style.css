@@ -1001,6 +1001,10 @@ svg { display: block; }
 
 .markdown-body a:hover { border-bottom-color: var(--color-link); }
 
+/* Buttons inside page content (e.g. the attachment "Download file" link) keep button colors. */
+.markdown-body a.btn-primary { color: #fff; font-weight: 550; border-bottom-color: var(--color-accent); }
+.markdown-body a.btn-primary:hover { border-bottom-color: var(--color-accent-hover); }
+
 .markdown-body img {
   max-width: 100%;
   height: auto;

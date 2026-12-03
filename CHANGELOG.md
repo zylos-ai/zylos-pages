@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The "Download file" button on attachment pages shows white text again instead of
+  link-colored text on the same purple background.
+
 ## [0.19.1] - 2026-11-29
 
 ### Fixed
