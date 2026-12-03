@@ -98,6 +98,15 @@ test('record ceiling counts damaged keys and rejects excess without evicting rec
   assert.equal(storage.length, 200);
 });
 
+test('text-quote export names the section the shell located it in, and omits it once the quote moved', () => {
+  const store = core.createStore(memoryStorage(), identity);
+  const record = store.add(anchor('passage', 'passage'), 'note');
+  const located = core.exportMarkdown([{ ...record, locationStatus: 'matched', section: ['2 Pricing', '2.2 *Plans*'] }], '', 'T');
+  assert.match(located, /1\. 「2 Pricing › 2\.2 \\\*Plans\\\*」里的原文：passage\n/);
+  assert.match(core.exportMarkdown([{ ...record, locationStatus: 'missing', section: ['2 Pricing'] }], '', 'T'), /1\. 原文（引用位置已变化）：passage/);
+  assert.match(core.exportMarkdown([{ ...record, locationStatus: 'matched', section: ['bad\nline'] }], '', 'T'), /1\. 原文：passage/);
+});
+
 test('simple Markdown export preserves full multiline quote/comment and omits internal metadata', () => {
   const store = core.createStore(memoryStorage(), identity);
   const quote = 'first `code`\n> second [link]';

@@ -27,7 +27,8 @@ function fixture() {
     selectionAnchor: () => null,
     validateAnchor: anchor => anchor?.valid === true,
     validateAny: anchor => anchor?.valid === true,
-    rangeForAnchor: (_index, anchor) => anchor.found ? range : null
+    rangeForAnchor: (_index, anchor) => anchor.found ? range : null,
+    sectionPath: () => []
   };
   const window = {
     parent, PagesAnnotationsCore: core, innerWidth: 390, innerHeight: 844,

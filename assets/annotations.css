@@ -27,6 +27,11 @@
 .annotation-more { position: relative; }
 .annotation-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 3; min-width: 150px; padding: 4px; background: var(--color-panel, #fff); border: 1px solid var(--color-border, #ddd); border-radius: 6px; box-shadow: 0 4px 16px #0002; }
 #pages-annotations .annotation-menu button { width: 100%; border-color: transparent; justify-content: flex-start; white-space: nowrap; }
+.annotation-menu-option, .annotation-confirm-option { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; line-height: 1.4; }
+.annotation-menu-option { padding: 8px 12px; white-space: nowrap; border-radius: 6px; }
+.annotation-menu-option:hover { background: var(--color-hover, #eee); }
+.annotation-confirm-option { margin: -4px 0 14px; font-size: 12px; color: var(--color-text-secondary, #666); }
+.annotation-menu-option input, .annotation-confirm-option input { margin: 0; accent-color: var(--color-accent, #6366f1); flex: none; }
 #pages-annotations .annotation-danger { color: var(--color-danger, #a13b25); }
 .annotation-item-actions { justify-content: flex-end; gap: 4px; flex-wrap: nowrap; }
 .annotation-confirmation { position: fixed; z-index: 5; box-sizing: border-box; width: min(280px, calc(100vw - 16px)); overflow: auto; padding: 14px; background: var(--color-panel, #fff); border: 1px solid var(--color-border-strong, #bbb); border-radius: 8px; box-shadow: 0 6px 24px #0003; }

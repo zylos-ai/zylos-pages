@@ -361,6 +361,7 @@
       }
     };
   }
+  const validSection = section => Array.isArray(section) && section.length <= 6 && section.every(text => oneLine(text) && text.length <= 80);
   function exportMarkdown(records, documentUrl, title = '文档') {
     let url;
     if (documentUrl) {
@@ -392,7 +393,10 @@
       }
       const quote = escape(record.quote.exact).replace(/\r\n|\r/g, '\n').replace(/\n/g, '\n   ');
       const mismatch = record.locationStatus && record.locationStatus !== 'matched' ? '（引用位置已变化）' : '';
-      return `${index + 1}. 原文${mismatch}：${quote}\n   > 批注：${comment}`;
+      // The shell resolves where the quote sits now; only a located quote gets a section path.
+      const section = !mismatch && validSection(record.section) && record.section.length
+        ? `「${escape(normalizeText(record.section.join(' › ')))}」里的` : '';
+      return `${index + 1}. ${section}原文${mismatch}：${quote}\n   > 批注：${comment}`;
     }).join('\n');
   }
   // Pick an element under root: hover highlights with a mouse, a tap or click selects, and
@@ -462,5 +466,5 @@
     };
   }
   global.PagesAnnotationsCore = Object.freeze({ LIMITS, normalizeText, revisionOf, validateAnchor, resolveAnchor, buildTextIndex, selectionAnchor, selectionEndRect, rangeForAnchor, createStore, exportMarkdown,
-    validateElement, validateAny, describeElement, resolveElement, elementLabel, createElementPicker });
+    validateElement, validSection, sectionPath, validateAny, describeElement, resolveElement, elementLabel, createElementPicker });
 })(globalThis);

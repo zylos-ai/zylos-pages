@@ -89,7 +89,8 @@
         }
         const range = core.rangeForAnchor(textIndex, entry.anchor);
         if (range) ranges.set(entry.id, range);
-        locations.push({ id: entry.id, status: range ? 'matched' : 'unmatched' });
+        const section = range ? core.sectionPath(document.body, range.startContainer) : [];
+        locations.push({ id: entry.id, status: range ? 'matched' : 'unmatched', ...(section.length ? { section } : {}) });
       }
       paint();
       send('locations', { items: locations });
