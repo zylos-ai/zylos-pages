@@ -21,6 +21,7 @@ lifecycle:
     post-install: hooks/post-install.js
     pre-upgrade: hooks/pre-upgrade.js
     post-upgrade: hooks/post-upgrade.js
+    rollback: hooks/rollback.js
   preserve:
     - config.json
 
