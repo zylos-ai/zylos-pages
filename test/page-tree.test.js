@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { scanPages } from '../src/pages/navigation.js';
 import { adminRoute } from '../src/routes/admin.js';
-import { injectNavSidebar, injectShareViewer, pageTemplate } from '../src/templates/pageTemplate.js';
+import { htmlArtifactTemplate, injectNavSidebar, injectShareViewer, pageTemplate } from '../src/templates/pageTemplate.js';
 import { buildPageTree } from '../src/utils/pageTree.js';
 
 test('buildPageTree returns empty groups for empty input', () => {
@@ -147,44 +147,39 @@ test('injectShareViewer marks share pages and exposes attachment edit flag', () 
   assert.doesNotMatch(editable, /<script|__PAGES_VIEWER|__PAGES_SHARE_EDITABLE/);
 });
 
-test('pageTemplate renders nested and top-level breadcrumbs with escaped folder segments', () => {
-  const nested = pageTemplate({
-    title: 'Nested Page',
+test('article breadcrumbs link full parent paths and escape folder labels', () => {
+  const options = {
+    title: 'Article',
     description: '',
-    date: '',
     tags: [],
     bodyHtml: '<p>Body</p>',
     tocItems: [],
     baseUrl: '/pages',
-    slug: 'recruit/interview-questions/foo',
-  });
-  assert.match(nested, /<span class="breadcrumb-folder auth-only">recruit<\/span>/);
-  assert.match(nested, /<span class="breadcrumb-folder auth-only">interview-questions<\/span>/);
-  assert.match(nested, /<span class="current">Nested Page<\/span>/);
+    iframeSrc: '/pages/p/projects/rounds/notes?raw=1',
+  };
+  const cases = [
+    ['p/projects/rounds%_/notes', [
+      ['/pages/?folder=projects', 'projects'],
+      ['/pages/?folder=projects%2Frounds%25_', 'rounds%_'],
+    ]],
+    ['safe/<script>/page', [
+      ['/pages/?folder=safe', 'safe'],
+      ['/pages/?folder=safe%2F%3Cscript%3E', '&lt;script&gt;'],
+    ]],
+    ['p/top', []],
+    ['top', []],
+  ];
 
-  const escaped = pageTemplate({
-    title: 'Escaped',
-    description: '',
-    date: '',
-    tags: [],
-    bodyHtml: '<p>Body</p>',
-    tocItems: [],
-    baseUrl: '/pages',
-    slug: 'safe/<script>/page',
-  });
-  assert.match(escaped, /<span class="breadcrumb-folder auth-only">&lt;script&gt;<\/span>/);
-  assert.doesNotMatch(escaped, /<span class="breadcrumb-folder auth-only"><script>/);
-
-  const topLevel = pageTemplate({
-    title: 'Top',
-    description: '',
-    date: '',
-    tags: [],
-    bodyHtml: '<p>Body</p>',
-    tocItems: [],
-    baseUrl: '/pages',
-    slug: 'top',
-  });
-  assert.doesNotMatch(topLevel, /breadcrumb-folder/);
-  assert.match(topLevel, /<span class="current">Top<\/span>/);
+  for (const render of [pageTemplate, htmlArtifactTemplate]) {
+    for (const [slug, expectedFolders] of cases) {
+      const html = render({ ...options, slug });
+      const [, breadcrumb] = html.match(/<nav class="breadcrumb article-breadcrumb">([\s\S]*?)<\/nav>/);
+      assert.match(breadcrumb, /<a href="\/pages\/" class="auth-only">Pages<\/a>/);
+      assert.match(breadcrumb, /<span class="current">Article<\/span>/);
+      assert.doesNotMatch(breadcrumb, /<script>/);
+      const folderLinks = [...breadcrumb.matchAll(/<a href="([^"]+)" class="breadcrumb-folder auth-only">([^<]+)<\/a>/g)];
+      assert.deepEqual(folderLinks.map(([, href, label]) => [href, label]), expectedFolders);
+      assert.equal((breadcrumb.match(/breadcrumb-folder/g) || []).length, expectedFolders.length);
+    }
+  }
 });
