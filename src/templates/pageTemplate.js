@@ -323,13 +323,17 @@ export function injectNavSidebar(html, currentSlug, baseUrl, title = '') {
 }
 
 function renderBreadcrumb({ baseUrl, slug, title }) {
-  const segments = (slug || '').split('/').filter(Boolean);
-  const folderSegments = segments.slice(0, -1);
-  const folderCrumbs = folderSegments.map(segment => `
+  const uri = (slug || '').replace(/^p\//, '');
+  const folderSegments = uri.split('/').filter(Boolean).slice(0, -1);
+  const folderCrumbs = folderSegments.map((segment, index) => {
+    const folder = folderSegments.slice(0, index + 1).join('/');
+    const href = escapeHtml(`${baseUrl}/?${new URLSearchParams({ folder })}`);
+    return `
         <span class="sep auth-only">/</span>
-        <span class="breadcrumb-folder auth-only">${escapeHtml(segment)}</span>`).join('');
+        <a href="${href}" class="breadcrumb-folder auth-only">${escapeHtml(segment)}</a>`;
+  }).join('');
 
-  return `<nav class="breadcrumb">
+  return `<nav class="breadcrumb article-breadcrumb">
         <a href="${baseUrl}/" class="auth-only">Pages</a>
         ${folderCrumbs}
         <span class="sep auth-only">/</span>

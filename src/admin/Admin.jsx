@@ -4,6 +4,7 @@ import { loadCollapsedFolders, saveCollapsedFolders, pruneCollapsedFolders, load
 
 const rootElement = document.getElementById('pages-admin-root');
 const baseUrl = rootElement?.dataset.baseUrl || '';
+const linkedFolder = new URLSearchParams(window.location.search).get('folder');
 
 async function api(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -497,6 +498,7 @@ function FolderNode({ node, expanded, onToggle, onDropDoc, renaming, setRenaming
   return (
     <div className="tree-group">
       <div
+        ref={node.path === treeProps.revealFolder ? treeProps.revealFolderRow : null}
         className={`tree-row tree-folder${dragOver ? ' is-drop-target' : ''}`}
         role="button"
         tabIndex={0}
@@ -540,6 +542,7 @@ function AdminApp() {
   const [toast, setToast] = useState(null);
   const [collapsed, setCollapsed] = useState(() => loadCollapsedFolders(baseUrl));
   const [expanded, setExpanded] = useState(() => loadExpandedFolders(baseUrl));
+  const [revealFolder, setRevealFolder] = useState(null);
   const [clientFolders, setClientFolders] = useState([]);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -556,6 +559,26 @@ function AdminApp() {
   const loadPages = useCallback((nextQuery = '') => {
     setSearched(nextQuery);
     setRevision(current => current + 1);
+  }, []);
+
+  const revealFolderRow = useCallback(row => {
+    if (!row) return;
+    row.scrollIntoView({ block: 'center' });
+    setRevealFolder(null);
+  }, []);
+
+  useEffect(() => {
+    if (!linkedFolder) return;
+    let active = true;
+    api(`/api/pages?${new URLSearchParams({ folderExists: linkedFolder })}`).then(({ exists }) => {
+      if (!active || !exists) return;
+      const folders = [];
+      for (let path = linkedFolder; path; path = parentPath(path)) folders.unshift(path);
+      setCollapsed(current => pruneCollapsedFolders(current, folders));
+      setExpanded(current => new Set([...current, ...folders]));
+      setRevealFolder(linkedFolder);
+    }).catch(() => {});
+    return () => { active = false; };
   }, []);
 
   useEffect(() => { saveCollapsedFolders(baseUrl, collapsed); }, [collapsed]);
@@ -654,7 +677,8 @@ function AdminApp() {
   }
 
   const treeProps = { expanded, onToggle: toggleFolder, onDropDoc: moveDoc, renaming, setRenaming,
-    onRename: renameDoc, onShare: setSharePage, clientFolders, revision, notify, onCounts };
+    onRename: renameDoc, onShare: setSharePage, clientFolders, revision, notify, onCounts,
+    revealFolder, revealFolderRow };
 
   return (
     <div className="admin-shell">

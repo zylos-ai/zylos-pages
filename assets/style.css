@@ -1467,10 +1467,17 @@ svg { display: block; }
     gap: 5px;
   }
 
-  .breadcrumb-folder,
-  .breadcrumb a,
-  .breadcrumb .sep {
+  .breadcrumb:not(.article-breadcrumb) a,
+  .breadcrumb:not(.article-breadcrumb) .sep {
     display: none;
+  }
+
+  .article-breadcrumb {
+    flex-wrap: wrap;
+  }
+
+  .article-breadcrumb .breadcrumb-folder {
+    max-width: 100%;
   }
 
   .breadcrumb .current {

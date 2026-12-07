@@ -58,8 +58,10 @@ test('markdown renderer adds code block headers, copy controls, and callout tone
 test('viewer CSS protects narrow sticky header and styles code/callout UI', async () => {
   const css = await readFile(new URL('../assets/style.css', import.meta.url), 'utf8');
 
-  assert.match(css, /@media \(max-width: 480px\)/);
-  assert.match(css, /\.breadcrumb-folder,\s*\.breadcrumb a,\s*\.breadcrumb \.sep\s*\{\s*display: none;/);
+  const [, narrowStyles] = css.split('@media (max-width: 480px)');
+  assert.ok(narrowStyles);
+  assert.match(narrowStyles, /\.breadcrumb:not\(\.article-breadcrumb\) a,\s*\.breadcrumb:not\(\.article-breadcrumb\) \.sep\s*\{\s*display: none;/);
+  assert.match(narrowStyles, /\.article-breadcrumb\s*\{\s*flex-wrap: wrap;/);
   assert.match(css, /\.header-actions\s*\{[\s\S]*?flex-shrink: 0;/);
   assert.match(css, /\.header-left\s*\{[\s\S]*?flex: 1;/);
   assert.match(css, /\.header-actions \.copy-raw-btn,\s*\.header-actions \.theme-toggle,\s*\.header-actions \.logout-btn\s*\{[\s\S]*?width: var\(--control-height\);[\s\S]*?height: var\(--control-height\);[\s\S]*?border-color: transparent;[\s\S]*?background: transparent;/);
