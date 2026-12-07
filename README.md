@@ -45,6 +45,27 @@ git clone https://github.com/zylos-ai/zylos-pages.git pages
 cd pages && npm install
 ```
 
+## Upgrade and rollback
+
+Core v1.0.4 and later can roll back Pages data once the installed Pages version
+declares both lifecycle hooks. An upgrade that first installs these hooks still
+uses the hooks from the previously installed version. Older Core versions keep
+their existing post-upgrade behavior.
+
+Pages keeps one private upgrade snapshot in `.upgrade-backup` under its data
+directory. It holds the previous configuration and a standalone SQLite backup,
+plus local files affected by a pending legacy attachment or state migration.
+The share-password keyring stays in its configured location. The original
+configuration reconnects protected shares to that keyring after rollback.
+
+Older Pages versions wrote `config.json.bak` for manual config recovery. Existing
+copies remain available, but Pages now writes its upgrade configuration copy
+to `.upgrade-backup/config.json`. For manual recovery, keep Pages stopped and
+restore the database and config from the same snapshot, moving any live
+`pages.db-wal`, `pages.db-shm` and `pages.db-journal` aside before opening the
+restored database. For a snapshot containing legacy migration files, use the
+rollback hook to restore the complete set.
+
 ## Usage
 
 ```bash

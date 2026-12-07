@@ -42,10 +42,10 @@ function commitConfigAtomic(configPath, config) {
 
 export function ensureSharePasswordKeyring({
   home = process.env.HOME,
+  configPath = path.join(home, 'zylos/components/pages/config.json'),
   log = console.log,
   warn = console.warn,
 } = {}) {
-  const configPath = path.join(home, 'zylos/components/pages/config.json');
   try {
     let config = {};
     if (fs.existsSync(configPath)) {

@@ -11,12 +11,12 @@ function canonicalPath(value) {
 // State-isolation tests must prove their storage boundary before importing any
 // Pages module. PAGES_DATA_DIR otherwise defaults to the installed instance,
 // where a test boot could migrate live user data.
-export function assertIsolatedPagesDataDir(dataDir) {
-  assert.ok(process.env.PAGES_DATA_DIR, 'PAGES_DATA_DIR must be explicit for state-isolation tests');
-  assert.equal(canonicalPath(process.env.PAGES_DATA_DIR), canonicalPath(dataDir));
+export function assertIsolatedPagesDataDir(dataDir, env = process.env) {
+  assert.ok(env.PAGES_DATA_DIR, 'PAGES_DATA_DIR must be explicit for state-isolation tests');
+  assert.equal(canonicalPath(env.PAGES_DATA_DIR), canonicalPath(dataDir));
   assert.notEqual(
     canonicalPath(dataDir),
-    canonicalPath(path.join(os.homedir(), 'zylos/components/pages')),
+    canonicalPath(path.join(env.HOME || os.homedir(), 'zylos/components/pages')),
     'state-isolation tests must never use the installed Pages data directory'
   );
 }

@@ -11,8 +11,9 @@ import path from 'path';
 import { ensureSharePasswordKeyring } from './ensure-share-password-keyring.js';
 import { warnIfPublicBaseUrlMissing } from '../src/lib/public-base-url-guidance.js';
 
+import { CONFIG_PATH as configPath } from '../src/lib/config.js';
+
 const HOME = process.env.HOME;
-const configPath = path.join(HOME, 'zylos/components/pages/config.json');
 
 console.log('[post-upgrade] Checking config migrations...');
 
@@ -103,6 +104,7 @@ warnIfPublicBaseUrlMissing(finalConfig, (guidance) => {
 // out of the box after upgrading (runs after config migrations above so it
 // sees the final config state).
 ensureSharePasswordKeyring({
+  configPath,
   log: (message) => console.log(`[post-upgrade] ${message}`),
   warn: (message) => console.warn(`[post-upgrade] ${message}`),
 });
