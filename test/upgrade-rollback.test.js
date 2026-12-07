@@ -40,6 +40,7 @@ test('rollback restores committed WAL data, config and files affected by migrati
 
   const original = new Database(dbPath);
   try {
+    fs.chmodSync(dbPath, 0o600);
     original.pragma('journal_mode = WAL');
     original.pragma('wal_autocheckpoint = 0');
     original.exec('CREATE TABLE artifact_attachments (artifact TEXT);');
@@ -52,7 +53,12 @@ test('rollback restores committed WAL data, config and files affected by migrati
     } finally {
       mainOnly.close();
     }
-    succeeded(hook('pre-upgrade'));
+    const previousUmask = process.umask(0o022);
+    try {
+      succeeded(hook('pre-upgrade'));
+    } finally {
+      process.umask(previousUmask);
+    }
   } finally {
     original.close();
   }
@@ -60,11 +66,13 @@ test('rollback restores committed WAL data, config and files affected by migrati
   const failed = new Database(dbPath);
   failed.exec("ALTER TABLE artifact_attachments RENAME COLUMN artifact TO page_id;");
   failed.close();
+  fs.chmodSync(dbPath, 0o644);
   fs.writeFileSync(config, '{}');
   fs.renameSync(attachment, path.join(data, 'attachments', 'moved.txt'));
   for (const suffix of ['-wal', '-shm', '-journal']) fs.writeFileSync(dbPath + suffix, 'failed attempt');
 
   succeeded(hook('rollback'));
+  assert.equal(fs.statSync(dbPath).mode & 0o777, 0o600);
   assert.equal(fs.readFileSync(config, 'utf8'), '{"theme":{"colorScheme":"dark"}}\n');
   assert.equal(fs.readFileSync(attachment, 'utf8'), 'original attachment');
   assert.equal(fs.existsSync(path.join(data, 'attachments', 'moved.txt')), false);

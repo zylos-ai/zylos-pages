@@ -45,6 +45,7 @@ export async function snapshotUpgradeData() {
     const entries = { [CONFIG]: copyEntry(DATA_DIR, snapshot, CONFIG), [DATABASE]: false };
     const dbPath = path.join(DATA_DIR, DATABASE);
     if (existsAs(dbPath)) {
+      const originalMode = fs.statSync(dbPath).mode & 0o7777;
       const source = new Database(dbPath, { readonly: true, fileMustExist: true });
       const destination = path.join(snapshot, DATABASE);
       try {
@@ -70,6 +71,7 @@ export async function snapshotUpgradeData() {
       } finally {
         saved.close();
       }
+      fs.chmodSync(destination, originalMode);
       entries[DATABASE] = true;
     }
     fs.writeFileSync(path.join(snapshot, MANIFEST), JSON.stringify(entries), { mode: 0o600 });
