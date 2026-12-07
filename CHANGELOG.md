@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-07
+
+### Fixed
+
+- Article breadcrumb links open the matching folder in the Pages list (#220).
+- Pages snapshots its SQLite database, including committed WAL data, and its
+  configuration before upgrades with Core 1.0.4 or later. Rolling back restores
+  the snapshot, preserves database permissions, and restores files affected by
+  pending migrations (#221).
+
 ## [0.19.2] - 2026-12-03
 
 ### Added
