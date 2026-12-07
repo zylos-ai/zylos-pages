@@ -4,6 +4,7 @@ import { loadCollapsedFolders, saveCollapsedFolders, pruneCollapsedFolders, load
 
 const rootElement = document.getElementById('pages-admin-root');
 const baseUrl = rootElement?.dataset.baseUrl || '';
+const activeFolder = new URLSearchParams(window.location.search).get('folder') || '';
 
 async function api(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -434,8 +435,8 @@ function DocRow({ page, renaming, setRenaming, onRename, onShare, showFullUri = 
   );
 }
 
-function FolderContents({ folder, query = '', treeProps, onFolderTotal }) {
-  const { revision, notify, onCounts, clientFolders, expanded } = treeProps;
+function FolderContents({ folder, query = '', treeProps, onFolderTotal, onCounts }) {
+  const { revision, notify, clientFolders, expanded } = treeProps;
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -448,7 +449,7 @@ function FolderContents({ folder, query = '', treeProps, onFolderTotal }) {
         if (!active) return;
         setData(result);
         onFolderTotal?.(result.folderTotal);
-        if (!folder) onCounts(result);
+        onCounts?.(result);
       }).catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
   }, [folder, query, revision, onCounts, onFolderTotal]);
@@ -575,7 +576,7 @@ function AdminApp() {
   }, []);
 
   const onCounts = useCallback(data => {
-    setTotal(data.total);
+    setTotal(data.folderTotal ?? data.total);
     setMatchedTotal(data.matchedTotal);
   }, []);
   const countLabel = total === null ? 'Loading…' : searched
@@ -632,11 +633,12 @@ function AdminApp() {
 
   function createFolder(event) {
     event.preventDefault();
-    const folderPath = normalizeFolderPath(newFolderName);
-    if (!folderPath) {
+    const name = normalizeFolderPath(newFolderName);
+    if (!name) {
       notify('error', 'Folder name must contain letters or digits.');
       return;
     }
+    const folderPath = activeFolder ? `${activeFolder}/${name}` : name;
     setClientFolders(current => (current.includes(folderPath) ? current : [...current, folderPath]));
     setNewFolderName('');
     setNewFolderOpen(false);
@@ -654,14 +656,14 @@ function AdminApp() {
   }
 
   const treeProps = { expanded, onToggle: toggleFolder, onDropDoc: moveDoc, renaming, setRenaming,
-    onRename: renameDoc, onShare: setSharePage, clientFolders, revision, notify, onCounts };
+    onRename: renameDoc, onShare: setSharePage, clientFolders, revision, notify };
 
   return (
     <div className="admin-shell">
       <header className="admin-heading">
         <div>
           <h1>Pages</h1>
-          <p className="admin-subtitle">Documents, folders, and share links.</p>
+          <p className="admin-subtitle">{activeFolder || 'Documents, folders, and share links.'}</p>
         </div>
         <div className="admin-heading-actions">
           <span className="admin-count">{countLabel}</span>
@@ -715,9 +717,9 @@ function AdminApp() {
           className={`doc-tree${rootDragOver ? ' is-drop-target' : ''}`}
           onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setRootDragOver(true); }}
           onDragLeave={e => { if (e.target === e.currentTarget) setRootDragOver(false); }}
-          onDrop={e => { e.preventDefault(); setRootDragOver(false); moveDoc(e.dataTransfer.getData('text/plain'), ''); }}
+          onDrop={e => { e.preventDefault(); setRootDragOver(false); moveDoc(e.dataTransfer.getData('text/plain'), activeFolder); }}
         >
-          <FolderContents key={`${searched}:${revision}`} folder="" query={searched} treeProps={treeProps} />
+          <FolderContents key={`${searched}:${revision}`} folder={activeFolder} query={searched} treeProps={treeProps} onCounts={onCounts} />
         </div>
       </section>
     </div>
