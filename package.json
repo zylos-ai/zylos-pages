@@ -1,6 +1,6 @@
 {
   "name": "zylos-pages",
-  "version": "0.19.3",
+  "version": "0.19.4",
   "description": "Registered Markdown, HTML, and downloadable file pages for zylos",
   "type": "module",
   "main": "src/index.js",

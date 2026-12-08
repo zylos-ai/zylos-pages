@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.19.4] - 2026-12-08
+
+### Fixed
+
+- Upgrade data hooks (`pre-upgrade` and `rollback`) now run with Node built-ins
+  only, without loading `better-sqlite3` or other external dependencies.
+  Snapshots copy the stopped service's configuration, SQLite database with any
+  matching WAL or rollback journal, and optional legacy attachment/state paths;
+  rollback stages the snapshot before replacing live data, removes stale SQLite
+  sidecars, and keeps older standalone snapshots readable (#225).
+
 ## [0.19.3] - 2026-12-07
 
 ### Fixed
