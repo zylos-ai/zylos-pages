@@ -2,5 +2,5 @@
 
 import { snapshotUpgradeData } from './upgrade-data.js';
 
-await snapshotUpgradeData();
+snapshotUpgradeData();
 console.log('[pre-upgrade] Pages data snapshot saved');

@@ -11,15 +11,21 @@ import { assertIsolatedPagesDataDir } from './helpers/assert-isolated-data-dir.j
 function fixture(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-rollback-'));
   const data = path.join(home, 'data');
+  const staged = path.join(home, 'staged');
   fs.mkdirSync(data);
+  for (const file of ['package.json', 'src/lib/config.js', 'hooks/upgrade-data.js', 'hooks/pre-upgrade.js', 'hooks/rollback.js']) {
+    const target = path.join(staged, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(fileURLToPath(new URL('../' + file, import.meta.url)), target);
+  }
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const env = { HOME: home, PAGES_DATA_DIR: data, TZ: 'Asia/Singapore' };
   return {
     data,
     hook(name) {
       assertIsolatedPagesDataDir(data, env);
-      const hook = fileURLToPath(new URL(`../hooks/${name}.js`, import.meta.url));
-      return spawnSync(process.execPath, [hook], { env, encoding: 'utf8', timeout: 5000 });
+      const hook = path.join(staged, 'hooks', name + '.js');
+      return spawnSync(process.execPath, [hook], { cwd: staged, env, encoding: 'utf8', timeout: 5000 });
     },
   };
 }
@@ -38,7 +44,12 @@ test('rollback restores committed WAL data, config and files affected by migrati
   fs.mkdirSync(path.dirname(attachment));
   fs.writeFileSync(attachment, 'original attachment');
 
+  const archive = path.join(data, 'migration-archive', 'artifact-state-orphans-v1.json');
+  fs.mkdirSync(path.dirname(archive));
+  fs.writeFileSync(archive, 'original archive');
   const original = new Database(dbPath);
+  let stoppedDatabase;
+  let stoppedWal;
   try {
     fs.chmodSync(dbPath, 0o600);
     original.pragma('journal_mode = WAL');
@@ -53,21 +64,27 @@ test('rollback restores committed WAL data, config and files affected by migrati
     } finally {
       mainOnly.close();
     }
-    const previousUmask = process.umask(0o022);
-    try {
-      succeeded(hook('pre-upgrade'));
-    } finally {
-      process.umask(previousUmask);
-    }
+    stoppedDatabase = fs.readFileSync(dbPath);
+    stoppedWal = fs.readFileSync(dbPath + '-wal');
   } finally {
     original.close();
   }
+  // Recreate files left by a stopped writer whose WAL was not checkpointed.
+  fs.writeFileSync(dbPath, stoppedDatabase);
+  fs.writeFileSync(dbPath + '-wal', stoppedWal);
+  succeeded(hook('pre-upgrade'));
+  const backup = path.join(data, '.upgrade-backup');
+  assert.deepEqual(fs.readFileSync(path.join(backup, 'pages.db-wal')), stoppedWal);
+  assert.equal(fs.readFileSync(path.join(backup, 'config.json'), 'utf8'), '{"theme":{"colorScheme":"dark"}}\n');
+  assert.equal(fs.readFileSync(path.join(backup, 'attachments', 'article.txt'), 'utf8'), 'original attachment');
+  assert.equal(fs.readFileSync(path.join(backup, 'migration-archive', path.basename(archive)), 'utf8'), 'original archive');
 
   const failed = new Database(dbPath);
   failed.exec("ALTER TABLE artifact_attachments RENAME COLUMN artifact TO page_id;");
   failed.close();
   fs.chmodSync(dbPath, 0o644);
   fs.writeFileSync(config, '{}');
+  fs.writeFileSync(archive, 'changed archive');
   fs.renameSync(attachment, path.join(data, 'attachments', 'moved.txt'));
   for (const suffix of ['-wal', '-shm', '-journal']) fs.writeFileSync(dbPath + suffix, 'failed attempt');
 
@@ -76,7 +93,9 @@ test('rollback restores committed WAL data, config and files affected by migrati
   assert.equal(fs.readFileSync(config, 'utf8'), '{"theme":{"colorScheme":"dark"}}\n');
   assert.equal(fs.readFileSync(attachment, 'utf8'), 'original attachment');
   assert.equal(fs.existsSync(path.join(data, 'attachments', 'moved.txt')), false);
-  for (const suffix of ['-wal', '-shm', '-journal']) assert.equal(fs.existsSync(dbPath + suffix), false);
+  assert.equal(fs.readFileSync(archive, 'utf8'), 'original archive');
+  for (const suffix of ['-shm', '-journal']) assert.equal(fs.existsSync(dbPath + suffix), false);
+  assert.deepEqual(fs.readFileSync(dbPath + '-wal'), stoppedWal);
   const restored = new Database(dbPath, { readonly: true });
   try {
     assert.equal(restored.prepare('SELECT artifact FROM artifact_attachments').get().artifact, 'article');
