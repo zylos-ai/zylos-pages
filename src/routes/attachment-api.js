@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import Busboy from 'busboy';
 import { browserBaseFromRequest, browserPath } from '../lib/browser-base.js';
 import { resolvePageDescriptor } from '../security/pathGuard.js';
+import { checkJsonCsrf } from '../security/request-origin.js';
 import { logger } from '../utils/logger.js';
 import {
   countAttachments,
@@ -46,33 +47,6 @@ const DEFAULT_MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 // quietly becoming free image hosting.
 const DEFAULT_MAX_ATTACHMENTS_PER_ITEM = 50;
 const DEFAULT_MAX_ARTIFACT_BYTES = 100 * 1024 * 1024;
-
-function csrfCheck(req, res) {
-  const expectedHost = req.headers.host;
-
-  function extractHost(urlOrOrigin) {
-    try { return new URL(urlOrOrigin).host; } catch { return null; }
-  }
-
-  const origin = req.headers.origin;
-  const referer = req.headers.referer;
-
-  if (origin) {
-    if (extractHost(origin) !== expectedHost) {
-      res.status(403).json({ error: 'CSRF validation failed' });
-      return false;
-    }
-  } else if (referer) {
-    if (extractHost(referer) !== expectedHost) {
-      res.status(403).json({ error: 'CSRF validation failed' });
-      return false;
-    }
-  } else {
-    res.status(403).json({ error: 'CSRF validation failed: missing Origin/Referer' });
-    return false;
-  }
-  return true;
-}
 
 // Every attachment mutation passes through here — there is deliberately one
 // gate, not one per route, so a new mutation route cannot be added without
@@ -493,7 +467,7 @@ export function setupAttachmentApi(app, config, options = {}) {
   });
 
   app.post('/api/attachments/:artifact/:key', async (req, res) => {
-    if (!csrfCheck(req, res)) {
+    if (!checkJsonCsrf(req, res, config)) {
       auditMutation(req, res, 'upload', { result: 'denied', status: 403, reason: 'csrf' });
       return;
     }
@@ -528,7 +502,7 @@ export function setupAttachmentApi(app, config, options = {}) {
   });
 
   app.delete('/api/attachments/:artifact/:attachmentId', async (req, res) => {
-    if (!csrfCheck(req, res)) {
+    if (!checkJsonCsrf(req, res, config)) {
       auditMutation(req, res, 'delete', { result: 'denied', status: 403, reason: 'csrf' });
       return;
     }

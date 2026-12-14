@@ -126,7 +126,7 @@ async function main() {
   const sharingConfig = config.sharing || { enabled: true };
 
   // Cookie-based session authentication
-  setupAuth(app, config.auth || {}, sharingConfig);
+  setupAuth(app, config.auth || {}, sharingConfig, config);
 
   // Share API routes (after auth — requires authenticated session)
   if (sharingConfig.enabled !== false) {

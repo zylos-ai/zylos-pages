@@ -35,56 +35,7 @@ import { AUTH_CARD_CSS } from '../templates/authCardStyles.js';
 import { resolvePageDescriptor } from '../security/pathGuard.js';
 import { sendAttachmentDownload } from '../pages/attachment-page.js';
 import { pagesCookieHeader } from '../security/cookie-boundary.js';
-
-/**
- * CSRF validation via Origin/Referer headers (same approach as logout).
- * Rejects requests without a matching host header.
- *
- * `allowNullOrigin` is a route-local exception for the literal `Origin: null`
- * sent by opaque-origin webviews (e.g. WeChat's built-in browser posting the
- * unlock form). Only the share unlock route opts in. A cross-site POST forced
- * through unlock is low-impact but not nothing: it can overwrite the
- * mount-path-scoped unlock cookie and force the victim to re-enter the
- * password. That residual is accepted because no content is disclosed and no
- * privilege is gained, and it stays bounded only through the combination of
- * controls — a present Referer must still be same-origin, an absent Origin is
- * NOT treated as `null` (both-missing stays rejected), and the pre-KDF rate
- * limiter bounds brute force. No single control is the defense on its own.
- */
-function csrfCheck(req, res, { allowNullOrigin = false } = {}) {
-  const expectedHost = req.headers.host;
-
-  function extractHost(urlOrOrigin) {
-    try { return new URL(urlOrOrigin).host; } catch { return null; }
-  }
-
-  const origin = req.headers.origin;
-  const referer = req.headers.referer;
-
-  if (origin) {
-    if (allowNullOrigin && origin === 'null') {
-      if (referer && extractHost(referer) !== expectedHost) {
-        res.status(403).json({ error: 'CSRF validation failed' });
-        return false;
-      }
-      return true;
-    }
-    if (extractHost(origin) !== expectedHost) {
-      res.status(403).json({ error: 'CSRF validation failed' });
-      return false;
-    }
-  } else if (referer) {
-    if (extractHost(referer) !== expectedHost) {
-      res.status(403).json({ error: 'CSRF validation failed' });
-      return false;
-    }
-  } else {
-    // Neither Origin nor Referer — reject
-    res.status(403).json({ error: 'CSRF validation failed: missing Origin/Referer' });
-    return false;
-  }
-  return true;
-}
+import { checkJsonCsrf, configuredPublicUrl } from '../security/request-origin.js';
 
 /**
  * Parse JSON body from request (no body-parser dependency).
@@ -122,9 +73,12 @@ function absoluteUrl(req, path) {
   return `${proto}://${host}${path}`;
 }
 
-function formatShareResponse(req, share) {
-  const browserBase = browserBaseFromRequest(req);
-  const shortUrl = absoluteUrl(req, browserPath(browserBase, `s/${share.tokenId}`));
+function formatShareResponse(req, share, config) {
+  const publicUrl = configuredPublicUrl(config);
+  const sharePath = `s/${share.tokenId}`;
+  const shortUrl = publicUrl
+    ? `${publicUrl.origin}${browserPath(publicUrl.pathname.replace(/\/+$/, ''), sharePath)}`
+    : absoluteUrl(req, browserPath(browserBaseFromRequest(req), sharePath));
   const { password: _password, ...safeShare } = share;
   return {
     ...safeShare,
@@ -458,7 +412,9 @@ export function setupShareApi(app, sharingConfig, config = {}) {
   app.post('/s/:tokenId/unlock', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    if (!csrfCheck(req, res, { allowNullOrigin: true })) return;
+    // Opaque-origin webviews can submit the unlock form. Any supplied
+    // Referer still has to match and the pre-KDF rate limiter still applies.
+    if (!checkJsonCsrf(req, res, config, { allowNullOrigin: true })) return;
     const share = getActiveShare(req.params.tokenId);
     if (!share) return sendApiError(res, 404, 'share_not_found', 'Share not found');
     if (!share.passwordProtected) {
@@ -494,7 +450,7 @@ export function setupShareApi(app, sharingConfig, config = {}) {
 
   // POST /api/share — create a share link
   app.post('/api/share', async (req, res) => {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
 
     // Must be authenticated (not share viewer)
     if (res.locals.viewerType === 'share') {
@@ -542,7 +498,7 @@ export function setupShareApi(app, sharingConfig, config = {}) {
         });
       }
 
-      const share = formatShareResponse(req, result);
+      const share = formatShareResponse(req, result, config);
 
       if (requestedProtection === 'password') {
         res.setHeader('Cache-Control', 'no-store');
@@ -568,7 +524,7 @@ export function setupShareApi(app, sharingConfig, config = {}) {
   });
 
   async function changePassword(req, res, operation) {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
     if (!protectionAvailable(config)) {
       return sendApiError(res, 409, 'protection_unavailable', 'Password protection is unavailable');
     }
@@ -607,7 +563,7 @@ export function setupShareApi(app, sharingConfig, config = {}) {
   app.post('/api/share/:tokenId/password/rotate', (req, res) => changePassword(req, res, 'rotate'));
 
   app.post('/api/share/:tokenId/password/reveal', (req, res) => {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
     if (!protectionAvailable(config)) {
       return sendApiError(res, 409, 'protection_unavailable', 'Password protection is unavailable');
     }
@@ -634,7 +590,7 @@ export function setupShareApi(app, sharingConfig, config = {}) {
   });
 
   app.delete('/api/share/:tokenId/password', (req, res) => {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
     if (!protectionAvailable(config)) {
       return sendApiError(res, 409, 'protection_unavailable', 'Password protection is unavailable');
     }
@@ -660,7 +616,7 @@ export function setupShareApi(app, sharingConfig, config = {}) {
 
   // PATCH /api/share/:tokenId — grant or withdraw attachment writes on one token
   app.patch('/api/share/:tokenId', async (req, res) => {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
 
     if (res.locals.viewerType === 'share') {
       return res.status(403).json({ error: 'Share viewers cannot update shares' });
@@ -698,7 +654,7 @@ export function setupShareApi(app, sharingConfig, config = {}) {
 
   // DELETE /api/share/:tokenId — revoke a single share
   app.delete('/api/share/:tokenId', (req, res) => {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
 
     if (res.locals.viewerType === 'share') {
       return res.status(403).json({ error: 'Share viewers cannot revoke shares' });
@@ -724,13 +680,13 @@ export function setupShareApi(app, sharingConfig, config = {}) {
     }
 
     const rawSlug = req.params.slug || req.params[0] || '';
-    const shares = listSharesForSlug(rawSlug).map(share => formatShareResponse(req, share));
+    const shares = listSharesForSlug(rawSlug).map(share => formatShareResponse(req, share, config));
     res.json({ ok: true, shares });
   });
 
   // DELETE /api/shares/:slug(*) — revoke all shares for a document
   app.delete('/api/shares/:slug(*)', (req, res) => {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
 
     if (res.locals.viewerType === 'share') {
       return res.status(403).json({ error: 'Share viewers cannot revoke shares' });

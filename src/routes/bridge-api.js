@@ -29,6 +29,7 @@ import {
 import { assertValidAttachmentId, assertValidItemKey } from '../attachments/validation.js';
 import { getLogicalPageById } from '../pages/page-store.js';
 import { bridgePolicy } from '../security/page-capabilities.js';
+import { isSameOriginRequest } from '../security/request-origin.js';
 import { consumeShareWriteQuota } from '../security/share-write-limit.js';
 import { logger } from '../utils/logger.js';
 
@@ -89,13 +90,6 @@ function parseBody(req) {
     });
     req.on('error', reject);
   });
-}
-
-function requireSameOrigin(req) {
-  const candidate = req.headers.origin || req.headers.referer;
-  let host = null;
-  try { host = new URL(candidate).host; } catch { /* rejected below */ }
-  if (!host || host !== req.headers.host) throw bridgeError('forbidden', 'same-origin bridge request required', 403);
 }
 
 function requireShareBinding(req, res, page, capability, config) {
@@ -273,7 +267,9 @@ export function setupBridgeApi(app, config = {}) {
     let page = null;
     let capability = null;
     try {
-      requireSameOrigin(req);
+      if (!isSameOriginRequest(req, config)) {
+        throw bridgeError('forbidden', 'same-origin bridge request required', 403);
+      }
       if (config.security?.htmlArtifactSandboxDisabled === true) {
         throw bridgeError('bridge_disabled', 'bridge requires the HTML artifact sandbox', 403);
       }

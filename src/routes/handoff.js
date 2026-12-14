@@ -1,4 +1,5 @@
 import Busboy from 'busboy';
+import { configuredPublicUrl, matchesOrigin } from '../security/request-origin.js';
 import { zipFiles } from '../handoff/zip.js';
 import { browserBaseFromRequest, browserPath } from '../lib/browser-base.js';
 import { HANDOFF_MAX_VALUE_BYTES, fitFilename, handoffStore } from '../handoff/handoff-store.js';
@@ -27,16 +28,6 @@ function sendUnavailable(req, res, status = 404) {
   );
 }
 
-function configuredPublicOrigin(config) {
-  if (!config.publicBaseUrl) return null;
-  try {
-    const url = new URL(config.publicBaseUrl);
-    return ['http:', 'https:'].includes(url.protocol) ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
-
 function normalizedHost(req) {
   const value = req.headers.host;
   if (typeof value !== 'string' || !value || /[\s/@\\]/.test(value)) return null;
@@ -54,16 +45,11 @@ function sameOrigin(req, config) {
   // when an edge rewrites Host before Caddy. Never infer browser origin from
   // X-Forwarded-Host or X-Forwarded-Proto, which a client may be able to spoof.
   const directProtocol = req.socket?.encrypted ? 'https' : 'http';
-  const expected = configuredPublicOrigin(config) || `${directProtocol}://${req.headers.host}`;
+  const expected = configuredPublicUrl(config)?.origin || `${directProtocol}://${req.headers.host}`;
   for (const candidate of [req.headers.origin, req.headers.referer]) {
     if (!candidate) continue;
     if (String(candidate).toLowerCase() === 'null') continue;
-    try {
-      return new URL(candidate).origin === expected
-        && (!fetchSite || fetchSite === 'same-origin');
-    } catch {
-      return false;
-    }
+    return matchesOrigin(candidate, expected) && (!fetchSite || fetchSite === 'same-origin');
   }
   // Chrome may send an opaque Origin for a same-origin form navigation. Fetch
   // Metadata is the fallback only for that explicit compatibility case.
