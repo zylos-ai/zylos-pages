@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.19.5] - 2026-12-14
+
+### Fixed
+
+- Restore Pages browser writes behind reverse proxies that rewrite `Host`,
+  including creating share links. Share links use the configured public base
+  URL and mount path when available (#228).
+
+### Behavior changes
+
+- Browser writes now need Fetch Metadata. Current Chromium, Firefox and Safari send it. A client without `Sec-Fetch-Site` can write only when it uses the exact `publicBaseUrl` origin. Without a valid `publicBaseUrl`, such a client can no longer write.
+- Scripts or tools that write with a Pages session cookie must send `Sec-Fetch-Site: same-origin`. None exist in this repo.
+- When `publicBaseUrl` is set, share links always use it, including links created while browsing the service directly.
+- When `publicBaseUrl` is set, share unlock with a concrete `Origin` must match the configured origin. `Origin: null` with no `Referer` is still accepted.
+
 ## [0.19.4] - 2026-12-08
 
 ### Fixed
