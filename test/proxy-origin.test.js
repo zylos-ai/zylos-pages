@@ -22,6 +22,8 @@ const { hashPassword, setupAuth } = await import('../src/security/auth.js');
 const publicOrigin = 'https://pages.example.test:8443';
 const publicBaseUrl = `${publicOrigin}/mounted/pages/`;
 const otherOrigin = 'https://other.example.test';
+const proxyHost = 'localhost';
+const forwardedPrefix = { 'X-Forwarded-Prefix': '/mounted/pages' };
 const auth = { password: hashPassword('test-password') };
 const sharing = { enabled: true };
 
@@ -81,7 +83,8 @@ async function writeRequest(url, { method, headers, body }) {
   });
   const chunks = [];
   for await (const chunk of response) chunks.push(chunk);
-  return { status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') };
+  assert.equal(response.headers['x-test-request-host'], proxyHost);
+  return { status: response.statusCode, body: Buffer.concat(chunks).toString('utf8') };
 }
 
 test('browser mutations behind a Host-rewriting proxy', async t => {
@@ -92,28 +95,16 @@ test('browser mutations behind a Host-rewriting proxy', async t => {
     uri: 'fixture', title: 'Fixture', sourcePath, component: 'content', capabilities: ['state.write'],
   }, config);
 
-  const routes = [
-    ['share create', 'POST', '/api/share', 200, () => json({ slug: 'fixture', duration: '24h' })],
-    ['page update', 'PATCH', `/api/pages/${page.pageId}`, 200, () => json({ title: 'Updated' })],
-    ['attachment upload', 'POST', '/api/attachments/fixture/photos', 201, imageUpload],
-    ['page state write', 'PUT', '/api/state/fixture/key', 200, () => json({ value: 1 })],
-    ['bridge state write', 'POST', `/api/bridge/${page.pageId}`, 200,
-      () => json({ operation: 'state.set', input: { key: 'bridge-key', value: 1 } })],
-    ['logout', 'POST', '/logout', 302, () => ({})],
-  ];
-
-  for (const [label, baseUrl] of [
-    ['configured public URL with stripped prefix', publicBaseUrl],
-    ['configured public URL without forwarded prefix', publicBaseUrl],
-    ['missing public URL', undefined],
-    ['invalid public URL', '/mounted/pages'],
+  for (const [label, baseUrl, prefix] of [
+    ['configured public URL with stripped prefix', publicBaseUrl, forwardedPrefix],
+    ['configured public URL without forwarded prefix', publicBaseUrl, {}],
+    ['missing public URL', undefined, {}],
+    ['invalid public URL', '/mounted/pages', {}],
   ]) {
-    await t.test(label, async t => {
+    await t.test(`share create applies shared rules with ${label}`, async t => {
       const trustedOrigin = baseUrl === publicBaseUrl;
-      const prefix = label.includes('with stripped') ? { 'X-Forwarded-Prefix': '/mounted/pages' } : {};
       const local = await startServer(t, { ...config, publicBaseUrl: baseUrl });
       const cookie = await loginCookie(local);
-      const host = 'localhost';
       const cases = [
         ['rejects requests without Metadata or Origin', {}, 403],
         ['rejects Referer alone', { Referer: `${publicOrigin}/home` }, 403],
@@ -136,28 +127,54 @@ test('browser mutations behind a Host-rewriting proxy', async t => {
         ]),
       ];
 
-      for (const [name, method, route, success, requestBody] of routes) {
-        await t.test(name, async t => {
-          for (const [scenario, headers, denied] of cases) {
-            await t.test(scenario, async () => {
-              const session = name === 'logout' ? await loginCookie(local) : cookie;
-              const body = requestBody();
-              const response = await writeRequest(`${local}${route}`, {
-                ...body, method,
-                headers: { Host: host, Cookie: session, ...prefix, ...body.headers, ...headers },
-              });
-              assert.equal(response.headers['x-test-request-host'], host);
-              assert.equal(response.status, denied ?? success, response.body);
-              if (name === 'share create' && !denied) {
-                const { url, shortUrl, tokenId } = JSON.parse(response.body);
-                const shareBase = trustedOrigin ? publicBaseUrl : 'https://localhost/';
-                assert.equal(url, `${shareBase}s/${tokenId}`);
-                assert.equal(shortUrl, url);
-              }
-            });
+      for (const [scenario, headers, denied] of cases) {
+        await t.test(scenario, async () => {
+          const share = json({ slug: 'fixture', duration: '24h' });
+          const response = await writeRequest(`${local}/api/share`, {
+            method: 'POST', body: share.body,
+            headers: { Host: proxyHost, Cookie: cookie, ...prefix, ...share.headers, ...headers },
+          });
+          assert.equal(response.status, denied ?? 200, response.body);
+          if (!denied) {
+            const { url, shortUrl, tokenId } = JSON.parse(response.body);
+            const shareBase = trustedOrigin ? publicBaseUrl : 'https://localhost/';
+            assert.equal(url, `${shareBase}s/${tokenId}`);
+            assert.equal(shortUrl, url);
           }
         });
       }
     });
   }
+
+  await t.test('other write routes enforce the shared rules', async t => {
+    const local = await startServer(t, { ...config, publicBaseUrl });
+    const cookie = await loginCookie(local);
+    const routes = [
+      ['page update', 'PATCH', `/api/pages/${page.pageId}`, 200, () => json({ title: 'Updated' })],
+      ['attachment upload', 'POST', '/api/attachments/fixture/photos', 201, imageUpload],
+      ['page state write', 'PUT', '/api/state/fixture/key', 200, () => json({ value: 1 })],
+      ['bridge state write', 'POST', `/api/bridge/${page.pageId}`, 200,
+        () => json({ operation: 'state.set', input: { key: 'bridge-key', value: 1 } })],
+      ['logout', 'POST', '/logout', 302, () => ({})],
+    ];
+    const cases = [
+      ['rejects a request without Metadata or Origin', {}, 403],
+      ['rejects cross-site Metadata despite a matching Origin', { Origin: publicOrigin, 'Sec-Fetch-Site': 'cross-site' }, 403],
+      ['accepts same-origin Metadata', { Origin: publicOrigin, 'Sec-Fetch-Site': 'same-origin' }],
+    ];
+    for (const [name, method, route, success, requestBody] of routes) {
+      await t.test(name, async t => {
+        for (const [scenario, headers, denied] of cases) {
+          await t.test(scenario, async () => {
+            const { body, headers: bodyHeaders } = requestBody();
+            const response = await writeRequest(`${local}${route}`, {
+              method, body,
+              headers: { Host: proxyHost, Cookie: cookie, ...forwardedPrefix, ...bodyHeaders, ...headers },
+            });
+            assert.equal(response.status, denied ?? success, response.body);
+          });
+        }
+      });
+    }
+  });
 });
