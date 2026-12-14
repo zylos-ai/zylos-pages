@@ -46,11 +46,12 @@ function cookieValue(setCookie, name) {
   return match ? `${match[1]}=${match[2]}` : '';
 }
 
-async function makeServer({ opaqueUnlockFixture = false } = {}) {
+async function makeServer({ opaqueUnlockFixture = false, publicBaseUrl } = {}) {
   const sourcePath = path.join(contentDir, 'page.md');
   fs.writeFileSync(sourcePath, '# Protected source\n\nprivate body\n');
   const config = {
     contentDir,
+    publicBaseUrl,
     auth: { password: ownerPasswordHash },
     sharing: {
       enabled: true,
@@ -137,6 +138,57 @@ async function createProtected(origin, ownerCookie, password = 'viewer-secret') 
 const playwrightPath = process.env.PAGES_PLAYWRIGHT_CORE_PATH;
 const chromiumPath = process.env.PAGES_CHROMIUM_PATH;
 const browserAvailable = playwrightPath && chromiumPath && fs.existsSync(playwrightPath) && fs.existsSync(chromiumPath);
+
+test('unlock uses the configured public origin behind a Host-rewriting proxy', async t => {
+  const publicOrigin = 'https://pages.example.test:8443';
+  const publicBaseUrl = `${publicOrigin}/mounted/pages`;
+  const { server, origin } = await makeServer({ publicBaseUrl });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  const share = await createProtected(origin, await login(origin));
+  const sharePath = `/s/${share.tokenId}`;
+  const unlockPath = `${sharePath}/unlock`;
+  const receivedHosts = [];
+  server.on('request', req => {
+    if (req.url === unlockPath) receivedHosts.push(req.headers.host);
+  });
+  const body = new URLSearchParams({ password: 'viewer-secret' }).toString();
+  const host = 'localhost';
+  const cases = [
+    ['accepts the configured Origin', { Origin: publicOrigin }, 303],
+    ['rejects an Origin matching only Host', { Origin: `http://${host}` }, 403],
+    ['accepts null Origin with a configured-origin Referer', { Origin: 'null', Referer: `${publicBaseUrl}/home` }, 303],
+    ['rejects null Origin with a Host-only Referer', { Origin: 'null', Referer: `http://${host}/home` }, 403],
+    ['accepts null Origin without a Referer', { Origin: 'null' }, 303],
+  ];
+  for (const [name, headers, status] of cases) {
+    await t.test(name, async () => {
+      const response = await new Promise((resolve, reject) => {
+        const request = http.request(`${origin}${unlockPath}`, {
+          method: 'POST',
+          headers: {
+            Host: host,
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Content-Length': Buffer.byteLength(body),
+            ...headers,
+          },
+        }, resolve);
+        request.once('error', reject);
+        request.end(body);
+      });
+      for await (const _chunk of response) { /* Drain the response before closing the server. */ }
+      assert.deepEqual(receivedHosts.splice(0), [host]);
+      assert.equal(response.statusCode, status);
+      const cookies = response.headers['set-cookie'];
+      if (status === 303) {
+        assert.equal(response.headers.location, sharePath);
+        assert.ok(cookieValue(cookies?.join('; '), '__Secure-share_access'));
+      } else {
+        assert.equal(cookies, undefined);
+      }
+    });
+  }
+});
 
 test('Chromium submits the opaque-origin unlock form and receives a scoped share cookie', {
   skip: browserAvailable ? false : 'set PAGES_PLAYWRIGHT_CORE_PATH and PAGES_CHROMIUM_PATH for browser coverage',
