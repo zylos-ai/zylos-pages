@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -26,6 +27,10 @@ const sharing = { enabled: true };
 
 async function startServer(t, config) {
   const app = express();
+  app.use((req, res, next) => {
+    res.setHeader('X-Test-Request-Host', req.headers.host);
+    next();
+  });
   setupAuth(app, auth, sharing, config);
   setupShareApi(app, sharing, config);
   setupPageApi(app, config);
@@ -55,6 +60,28 @@ async function loginCookie(local) {
   });
   assert.equal(login.status, 302);
   return login.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
+}
+
+async function writeRequest(url, { method, headers, body }) {
+  // Serialize FormData with its boundary, then send with the explicit Host.
+  let payload;
+  if (body !== undefined) {
+    const encoded = new Response(body, { headers });
+    payload = Buffer.from(await encoded.arrayBuffer());
+    headers = {
+      ...headers,
+      'Content-Type': encoded.headers.get('content-type'),
+      'Content-Length': payload.length,
+    };
+  }
+  const response = await new Promise((resolve, reject) => {
+    const outgoing = request(url, { method, headers }, resolve);
+    outgoing.once('error', reject);
+    outgoing.end(payload);
+  });
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  return { status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') };
 }
 
 test('browser mutations behind a Host-rewriting proxy', async t => {
@@ -115,18 +142,17 @@ test('browser mutations behind a Host-rewriting proxy', async t => {
             await t.test(scenario, async () => {
               const session = name === 'logout' ? await loginCookie(local) : cookie;
               const body = requestBody();
-              const response = await fetch(`${local}${route}`, {
-                ...body, method, redirect: 'manual',
+              const response = await writeRequest(`${local}${route}`, {
+                ...body, method,
                 headers: { Host: host, Cookie: session, ...prefix, ...body.headers, ...headers },
               });
-              assert.equal(response.status, denied ?? success, await response.clone().text());
+              assert.equal(response.headers['x-test-request-host'], host);
+              assert.equal(response.status, denied ?? success, response.body);
               if (name === 'share create' && !denied) {
-                const { url, shortUrl, tokenId } = await response.json();
+                const { url, shortUrl, tokenId } = JSON.parse(response.body);
                 const shareBase = trustedOrigin ? publicBaseUrl : 'https://localhost/';
                 assert.equal(url, `${shareBase}s/${tokenId}`);
                 assert.equal(shortUrl, url);
-              } else {
-                await response.arrayBuffer();
               }
             });
           }
