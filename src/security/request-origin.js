@@ -17,21 +17,30 @@ export function matchesOrigin(candidate, expectedOrigin, expectedHost) {
   }
 }
 
-export function isSameOriginRequest(req, config, { allowNullOrigin = false } = {}) {
-  const { origin, referer, host } = req.headers;
-  // Operator configuration is authoritative when the proxy rewrites Host.
+export function isTrustedWriteRequest(req, config) {
+  const fetchSite = req.headers['sec-fetch-site'];
+  if (fetchSite !== undefined) return fetchSite === 'same-origin';
+
   const expectedOrigin = configuredPublicUrl(config)?.origin;
-  if (allowNullOrigin && origin === 'null') {
-    return !referer || matchesOrigin(referer, expectedOrigin, host);
-  }
-  return matchesOrigin(origin || referer, expectedOrigin, host);
+  return Boolean(expectedOrigin && req.headers.origin === expectedOrigin);
 }
 
-export function checkJsonCsrf(req, res, config, options) {
-  if (isSameOriginRequest(req, config, options)) return true;
-  const missing = !req.headers.origin && !req.headers.referer;
+export function checkJsonCsrf(req, res, config) {
+  if (isTrustedWriteRequest(req, config)) return true;
+  res.status(403).json({ error: 'CSRF validation failed' });
+  return false;
+}
+
+// Unlock is a public password form with a compatibility exception for opaque webviews.
+export function checkShareUnlockCsrf(req, res, config) {
+  const { origin, referer, host } = req.headers;
+  const expectedOrigin = configuredPublicUrl(config)?.origin;
+  const matches = origin === 'null'
+    ? !referer || matchesOrigin(referer, expectedOrigin, host)
+    : matchesOrigin(origin || referer, expectedOrigin, host);
+  if (matches) return true;
   res.status(403).json({
-    error: missing ? 'CSRF validation failed: missing Origin/Referer' : 'CSRF validation failed',
+    error: !origin && !referer ? 'CSRF validation failed: missing Origin/Referer' : 'CSRF validation failed',
   });
   return false;
 }

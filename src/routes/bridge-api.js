@@ -29,7 +29,7 @@ import {
 import { assertValidAttachmentId, assertValidItemKey } from '../attachments/validation.js';
 import { getLogicalPageById } from '../pages/page-store.js';
 import { bridgePolicy } from '../security/page-capabilities.js';
-import { isSameOriginRequest } from '../security/request-origin.js';
+import { isTrustedWriteRequest } from '../security/request-origin.js';
 import { consumeShareWriteQuota } from '../security/share-write-limit.js';
 import { logger } from '../utils/logger.js';
 
@@ -267,7 +267,7 @@ export function setupBridgeApi(app, config = {}) {
     let page = null;
     let capability = null;
     try {
-      if (!isSameOriginRequest(req, config)) {
+      if (!isTrustedWriteRequest(req, config)) {
         throw bridgeError('forbidden', 'same-origin bridge request required', 403);
       }
       if (config.security?.htmlArtifactSandboxDisabled === true) {

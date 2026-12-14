@@ -52,7 +52,7 @@ function patchPage(origin, pageId, body) {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      Origin: origin,
+      Origin: origin, 'Sec-Fetch-Site': 'same-origin',
       'X-Forwarded-Proto': 'http',
     },
     body: JSON.stringify(body),
@@ -63,7 +63,7 @@ function deletePage(origin, pageId, headers = {}) {
   return fetch(`${origin}/api/pages/${pageId}`, {
     method: 'DELETE',
     headers: {
-      Origin: origin,
+      Origin: origin, 'Sec-Fetch-Site': 'same-origin',
       'X-Forwarded-Proto': 'http',
       ...headers,
     },
@@ -202,7 +202,7 @@ test('DELETE unregisters a page, tombstones its share rows, and keeps source fil
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: origin,
+        Origin: origin, 'Sec-Fetch-Site': 'same-origin',
         'X-Forwarded-Proto': 'http',
       },
       body: JSON.stringify({ slug: 'p/delete/me', duration: '24h' }),
@@ -246,7 +246,9 @@ test('DELETE returns page_missing for unknown pageId and enforces CSRF', async (
     assert.deepEqual(await missing.json(), { error: 'Page not found', code: 'page_missing' });
 
     const page = registerPage(config, contentDir, 'delete/csrf', 'CSRF');
-    const crossOrigin = await deletePage(origin, page.pageId, { Origin: 'https://evil.example' });
+    const crossOrigin = await deletePage(origin, page.pageId, {
+      Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site',
+    });
     assert.equal(crossOrigin.status, 403);
     assert.equal(getLogicalPageById(page.pageId).uri, 'delete/csrf');
   } finally {
@@ -321,7 +323,7 @@ test('share links survive rename and move; uri access follows the new uri', asyn
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: origin,
+        Origin: origin, 'Sec-Fetch-Site': 'same-origin',
         'X-Forwarded-Proto': 'http',
       },
       body: JSON.stringify({ slug: 'p/team/weekly-report', duration: '24h' }),

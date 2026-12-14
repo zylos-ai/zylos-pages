@@ -35,7 +35,7 @@ import { AUTH_CARD_CSS } from '../templates/authCardStyles.js';
 import { resolvePageDescriptor } from '../security/pathGuard.js';
 import { sendAttachmentDownload } from '../pages/attachment-page.js';
 import { pagesCookieHeader } from '../security/cookie-boundary.js';
-import { checkJsonCsrf, configuredPublicUrl } from '../security/request-origin.js';
+import { checkJsonCsrf, checkShareUnlockCsrf, configuredPublicUrl } from '../security/request-origin.js';
 
 /**
  * Parse JSON body from request (no body-parser dependency).
@@ -414,7 +414,7 @@ export function setupShareApi(app, sharingConfig, config = {}) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     // Opaque-origin webviews can submit the unlock form. Any supplied
     // Referer still has to match and the pre-KDF rate limiter still applies.
-    if (!checkJsonCsrf(req, res, config, { allowNullOrigin: true })) return;
+    if (!checkShareUnlockCsrf(req, res, config)) return;
     const share = getActiveShare(req.params.tokenId);
     if (!share) return sendApiError(res, 404, 'share_not_found', 'Share not found');
     if (!share.passwordProtected) {

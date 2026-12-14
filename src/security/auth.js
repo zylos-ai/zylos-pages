@@ -18,7 +18,7 @@ import {
 } from '../sharing/share-manager.js';
 import { browserBaseFromRequest, browserPath, browserRoot, cookiePathFromBase, isPathWithinBase } from '../lib/browser-base.js';
 import { OWNER_SESSION_COOKIE_NAME, pagesCookieHeader, setupCookieBoundary } from './cookie-boundary.js';
-import { isSameOriginRequest } from './request-origin.js';
+import { isTrustedWriteRequest } from './request-origin.js';
 import { getMimeType, isAssetExtension, isMediaType } from '../utils/mime.js';
 import { AUTH_CARD_CSS } from '../templates/authCardStyles.js';
 import path from 'node:path';
@@ -488,7 +488,7 @@ export function setupAuth(app, authConfig, sharingConfig = { enabled: true }, co
   // POST /logout — same-origin CSRF protection
   function logoutPost(req, res) {
     if (authMisconfigured) return rejectAuthMisconfigured(req, res);
-    if (!isSameOriginRequest(req, config)) {
+    if (!isTrustedWriteRequest(req, config)) {
       return res.status(403).send('Forbidden');
     }
 

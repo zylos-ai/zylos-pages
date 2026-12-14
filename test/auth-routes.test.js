@@ -61,7 +61,7 @@ async function logout(origin, extraHeaders = {}) {
   const response = await fetch(`${origin}/logout`, {
     method: 'POST',
     redirect: 'manual',
-    headers: { Origin: origin, ...extraHeaders },
+    headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', ...extraHeaders },
   });
   assert.equal(response.status, 302);
   return response.headers.get('set-cookie');
@@ -143,14 +143,14 @@ test('legacy auth.enabled=false without password still fails closed while allowi
     const shareCreate = await fetch(`${origin}/api/share`, {
       method: 'POST',
       redirect: 'manual',
-      headers: { Origin: origin },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
     });
     assert.equal(shareCreate.status, 503);
 
     const logout = await fetch(`${origin}/logout`, {
       method: 'POST',
       redirect: 'manual',
-      headers: { Origin: origin },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
     });
     assert.equal(logout.status, 503);
   } finally {
@@ -397,7 +397,7 @@ test('owner session cookie uses SameSite=Lax for cross-site top-level navigation
   }
 });
 
-test('SameSite=Lax does not replace logout Origin and Referer CSRF checks', async () => {
+test('SameSite=Lax does not replace the logout write check', async () => {
   const { server, origin } = await makeServer();
   try {
     const session = findCookie(await loginCookies(origin), '__Secure-zylos_pages_session');

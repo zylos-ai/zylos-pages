@@ -105,12 +105,17 @@ test('Chromium provisions one bridge port, revokes it on navigation, and blocks 
     await firstFrame.waitForFunction(() => Boolean(window.zylosPages));
     await firstFrame.waitForFunction(() => location.hash === '#source-anchor' && scrollY > 0);
     assert.match(firstFrame.url(), /\/browser-bridge\?raw=1#source-anchor$/);
+    const bridgeWrite = page.waitForResponse(response =>
+      new URL(response.url()).pathname.startsWith('/api/bridge/') && response.request().method() === 'POST');
     await firstFrame.waitForFunction(async () => {
       try {
         await window.zylosPages.request('state.set', { key: 'browser', value: 'ready' });
         return true;
       } catch { return false; }
     });
+    const writeResponse = await bridgeWrite;
+    assert.equal(await writeResponse.request().headerValue('sec-fetch-site'), 'same-origin');
+    assert.equal(writeResponse.status(), 200);
 
     for (let index = 0; index < 8; index += 1) {
       await firstFrame.evaluate(() => parent.postMessage({ type: 'zylos-pages:bridge-ready' }, '*'));

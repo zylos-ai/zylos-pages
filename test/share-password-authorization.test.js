@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -45,7 +46,7 @@ function cookieValue(setCookie, name) {
   return match ? `${match[1]}=${match[2]}` : '';
 }
 
-async function makeServer() {
+async function makeServer({ opaqueUnlockFixture = false } = {}) {
   const sourcePath = path.join(contentDir, 'page.md');
   fs.writeFileSync(sourcePath, '# Protected source\n\nprivate body\n');
   const config = {
@@ -69,6 +70,17 @@ async function makeServer() {
   }, config);
 
   const app = express();
+  if (opaqueUnlockFixture) {
+    app.get('/opaque-unlock-fixture/:tokenId', (req, res) => {
+      const { tokenId } = req.params;
+      if (!/^[a-z0-9_-]+$/i.test(tokenId)) return res.sendStatus(400);
+      return res.set('Referrer-Policy', 'no-referrer').type('html').send(`
+        <iframe sandbox="allow-forms allow-top-navigation-by-user-activation"
+          srcdoc="<form method='post' target='_top' action='/s/${tokenId}/unlock'>
+            <input name='password' value='viewer-secret'><button>Unlock</button>
+          </form>"></iframe>`);
+    });
+  }
   setupAuth(app, config.auth, config.sharing);
   setupShareApi(app, config.sharing, config);
   // These probes sit behind the real auth middleware and pin the authority
@@ -105,7 +117,7 @@ async function createProtected(origin, ownerCookie, password = 'viewer-secret') 
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Origin: origin,
+      Origin: origin, 'Sec-Fetch-Site': 'same-origin',
       'X-Forwarded-Proto': 'http',
       Cookie: ownerCookie,
     },
@@ -121,6 +133,37 @@ async function createProtected(origin, ownerCookie, password = 'viewer-secret') 
   assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
   return response.json();
 }
+
+const playwrightPath = process.env.PAGES_PLAYWRIGHT_CORE_PATH;
+const chromiumPath = process.env.PAGES_CHROMIUM_PATH;
+const browserAvailable = playwrightPath && chromiumPath && fs.existsSync(playwrightPath) && fs.existsSync(chromiumPath);
+
+test('Chromium submits the opaque-origin unlock form and receives a scoped share cookie', {
+  skip: browserAvailable ? false : 'set PAGES_PLAYWRIGHT_CORE_PATH and PAGES_CHROMIUM_PATH for browser coverage',
+  timeout: 30_000,
+}, async t => {
+  const { server, origin } = await makeServer({ opaqueUnlockFixture: true });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const share = await createProtected(origin, await login(origin));
+  const { chromium } = createRequire(import.meta.url)(playwrightPath);
+  const browser = await chromium.launch({
+    executablePath: chromiumPath,
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`${origin}/opaque-unlock-fixture/${share.tokenId}`);
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.url() === `${share.shortUrl}/unlock`),
+    page.frameLocator('iframe').getByRole('button', { name: 'Unlock' }).click(),
+  ]);
+  const headers = await response.request().allHeaders();
+  assert.equal(headers.origin, 'null');
+  assert.equal(headers.referer, undefined);
+  assert.equal(response.status(), 303);
+  assert.ok(cookieValue(await response.headerValue('set-cookie'), '__Secure-share_access'));
+});
 
 test('protected HTML and markdown share one proof boundary while owner keeps precedence', async () => {
   const { server, origin } = await makeServer();
@@ -474,7 +517,7 @@ test('owner lifecycle endpoints reveal only explicitly and invalidate old proof 
     const ownerCookie = await login(origin);
     let response = await fetch(`${origin}/api/share`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: ownerCookie },
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: ownerCookie },
       body: JSON.stringify({ slug: 'p/protected', duration: '24h' }),
     });
     assert.equal(response.status, 200);
@@ -483,7 +526,7 @@ test('owner lifecycle endpoints reveal only explicitly and invalidate old proof 
 
     response = await fetch(`${origin}/api/share/${share.tokenId}/password/enable`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: ownerCookie },
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: ownerCookie },
       body: JSON.stringify({ mode: 'generated' }),
     });
     assert.equal(response.status, 200);
@@ -498,7 +541,7 @@ test('owner lifecycle endpoints reveal only explicitly and invalidate old proof 
 
     response = await fetch(`${origin}/api/share/${share.tokenId}/password/reveal`, {
       method: 'POST',
-      headers: { Origin: origin, Cookie: ownerCookie },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: ownerCookie },
     });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).protection.password, firstPassword);
@@ -514,7 +557,7 @@ test('owner lifecycle endpoints reveal only explicitly and invalidate old proof 
 
     response = await fetch(`${origin}/api/share/${share.tokenId}/password/rotate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: ownerCookie },
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: ownerCookie },
       body: JSON.stringify({ mode: 'provided', password: 'rotated-secret' }),
     });
     assert.equal(response.status, 200);
@@ -532,7 +575,7 @@ test('owner lifecycle endpoints reveal only explicitly and invalidate old proof 
 
     response = await fetch(`${origin}/api/share/${share.tokenId}/password`, {
       method: 'DELETE',
-      headers: { Origin: origin, Cookie: ownerCookie },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: ownerCookie },
     });
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).protection, { type: 'none' });
@@ -550,7 +593,7 @@ test('provided password length boundary: 4 bytes is accepted, 3 bytes is refused
     const ownerCookie = await login(origin);
     let response = await fetch(`${origin}/api/share`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: ownerCookie },
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: ownerCookie },
       body: JSON.stringify({ slug: 'p/protected', duration: '24h' }),
     });
     assert.equal(response.status, 200);
@@ -558,7 +601,7 @@ test('provided password length boundary: 4 bytes is accepted, 3 bytes is refused
 
     response = await fetch(`${origin}/api/share/${share.tokenId}/password/enable`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: ownerCookie },
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: ownerCookie },
       body: JSON.stringify({ mode: 'provided', password: '123' }),
     });
     assert.equal(response.status, 400);
@@ -566,7 +609,7 @@ test('provided password length boundary: 4 bytes is accepted, 3 bytes is refused
 
     response = await fetch(`${origin}/api/share/${share.tokenId}/password/enable`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: ownerCookie },
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: ownerCookie },
       body: JSON.stringify({ mode: 'provided', password: '1234' }),
     });
     assert.equal(response.status, 200);
@@ -650,7 +693,7 @@ test('protected creation is refused when the owner surface is unauthenticated', 
     const response = await fetch(`${origin}/api/share`, {
       method: 'POST',
       redirect: 'manual',
-      headers: { 'Content-Type': 'application/json', Origin: origin },
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
       body: JSON.stringify({
         slug: 'p/protected',
         duration: '24h',

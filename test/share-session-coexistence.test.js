@@ -117,7 +117,7 @@ async function createProtected(origin, ownerCookie, uri, password) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Origin: origin,
+      Origin: origin, 'Sec-Fetch-Site': 'same-origin',
       'X-Forwarded-Proto': 'http',
       Cookie: ownerCookie,
     },
@@ -261,7 +261,7 @@ test('same-page share lifecycle changes invalidate only the affected browser gra
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: origin,
+        Origin: origin, 'Sec-Fetch-Site': 'same-origin',
         Cookie: ownerCookie,
       },
       body: JSON.stringify({ mode: 'provided', password: 'alpha-rotated' }),
@@ -281,7 +281,7 @@ test('same-page share lifecycle changes invalidate only the affected browser gra
 
     response = await fetch(`${origin}/api/share/${shareB.tokenId}`, {
       method: 'DELETE',
-      headers: { Origin: origin, Cookie: ownerCookie },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: ownerCookie },
     });
     assert.equal(response.status, 200);
     response = await fetch(shareA.shortUrl, { headers: { Cookie: cookieHeader(jar) } });
@@ -454,7 +454,7 @@ test('successful owner login and logout clear every presented per-share cookie p
     response = await fetch(`${origin}/logout`, {
       method: 'POST',
       redirect: 'manual',
-      headers: { Origin: origin, Cookie: cookieHeader(logoutJar) },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookieHeader(logoutJar) },
     });
     assert.equal(response.status, 302);
     const logoutSetCookie = response.headers.get('set-cookie');

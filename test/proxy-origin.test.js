@@ -49,6 +49,14 @@ function imageUpload() {
   return { body };
 }
 
+async function loginCookie(local) {
+  const login = await fetch(`${local}/login`, {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: 'test-password' }),
+  });
+  assert.equal(login.status, 302);
+  return login.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
+}
+
 test('browser mutations behind a Host-rewriting proxy', async t => {
   const sourcePath = path.join(dataDir, 'fixture.html');
   await writeFile(sourcePath, '<!doctype html><title>Fixture</title>');
@@ -67,47 +75,55 @@ test('browser mutations behind a Host-rewriting proxy', async t => {
     ['logout', 'POST', '/logout', 302, () => ({})],
   ];
 
-  for (const [label, baseUrl] of [['configured public URL', publicBaseUrl], ['direct Host fallback', undefined]]) {
+  for (const [label, baseUrl] of [
+    ['configured public URL with stripped prefix', publicBaseUrl],
+    ['configured public URL without forwarded prefix', publicBaseUrl],
+    ['missing public URL', undefined],
+    ['invalid public URL', '/mounted/pages'],
+  ]) {
     await t.test(label, async t => {
+      const trustedOrigin = baseUrl === publicBaseUrl;
+      const prefix = label.includes('with stripped') ? { 'X-Forwarded-Prefix': '/mounted/pages' } : {};
       const local = await startServer(t, { ...config, publicBaseUrl: baseUrl });
-      const login = await fetch(`${local}/login`, {
-        method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: 'test-password' }),
-      });
-      assert.equal(login.status, 302);
-      const cookie = login.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
-      const host = baseUrl ? 'localhost' : new URL(local).host;
-      const origin = baseUrl ? publicOrigin : local;
+      const cookie = await loginCookie(local);
+      const host = 'localhost';
       const cases = [
-        ['rejects requests without Origin or Referer', {}, 403],
-        ['rejects a null Origin even with matching Referer', { Origin: 'null', Referer: `${origin}/home` }, 403],
-        ['rejects cross-origin requests with forwarded headers', {
-          Origin: otherOrigin, Referer: `${origin}/home`,
+        ['rejects requests without Metadata or Origin', {}, 403],
+        ['rejects Referer alone', { Referer: `${publicOrigin}/home` }, 403],
+        ['rejects Origin matching only Host', { Origin: 'http://localhost' }, 403],
+        ['rejects a null Origin without Metadata', { Origin: 'null' }, 403],
+        ['rejects foreign Origin with forwarded headers', {
+          Origin: otherOrigin,
           'X-Forwarded-Host': 'other.example.test', 'X-Forwarded-Proto': 'https',
         }, 403],
-        ['accepts matching Referer alone', { Referer: `${origin}/home` }],
-        ['accepts matching Origin', { Origin: origin, 'X-Forwarded-Prefix': '/unexpected' }],
+        ['rejects a matching host with the wrong scheme', { Origin: publicOrigin.replace('https:', 'http:') }, 403],
+        ['rejects a matching host with the wrong port', { Origin: publicOrigin.replace(':8443', '') }, 403],
+        ['rejects an Origin value with a path', { Origin: `${publicOrigin}/home` }, 403],
+        ['uses only the configured Origin without Metadata', { Origin: publicOrigin }, trustedOrigin ? undefined : 403],
+        ['accepts same-origin Metadata through the proxy', { Origin: publicOrigin, 'Sec-Fetch-Site': 'same-origin' }],
+        ['accepts same-origin Metadata for a direct browser', { Origin: 'http://localhost', 'Sec-Fetch-Site': 'same-origin' }],
+        ...['cross-site', 'same-site', 'none', ''].map(site => [
+          `rejects Metadata ${JSON.stringify(site)} despite matching Origin`,
+          { Origin: publicOrigin, 'Sec-Fetch-Site': site },
+          403,
+        ]),
       ];
-      if (baseUrl) {
-        cases.unshift(['rejects a matching host with the wrong scheme', { Origin: publicOrigin.replace('https:', 'http:') }, 403]);
-        cases.unshift(['rejects the proxy Host as an origin', { Origin: 'http://localhost' }, 403]);
-      } else {
-        cases.push(['matches the Host independently of scheme', { Origin: local.replace('http:', 'https:') }]);
-      }
 
       for (const [name, method, route, success, requestBody] of routes) {
         await t.test(name, async t => {
           for (const [scenario, headers, denied] of cases) {
-            // An anonymous logout exercises the same gate without consuming the fixture's session.
-            const session = name === 'logout' ? '' : cookie;
             await t.test(scenario, async () => {
+              const session = name === 'logout' ? await loginCookie(local) : cookie;
               const body = requestBody();
               const response = await fetch(`${local}${route}`, {
-                ...body, method, redirect: 'manual', headers: { Host: host, Cookie: session, ...body.headers, ...headers },
+                ...body, method, redirect: 'manual',
+                headers: { Host: host, Cookie: session, ...prefix, ...body.headers, ...headers },
               });
               assert.equal(response.status, denied ?? success, await response.clone().text());
-              if (name === 'share create' && baseUrl && !denied) {
+              if (name === 'share create' && !denied) {
                 const { url, shortUrl, tokenId } = await response.json();
-                assert.equal(url, `${publicBaseUrl}s/${tokenId}`);
+                const shareBase = trustedOrigin ? publicBaseUrl : 'https://localhost/';
+                assert.equal(url, `${shareBase}s/${tokenId}`);
                 assert.equal(shortUrl, url);
               } else {
                 await response.arrayBuffer();

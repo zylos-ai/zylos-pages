@@ -115,7 +115,7 @@ test('post-install and post-upgrade warn only when publicBaseUrl is missing', ()
   }
 });
 
-test('service startup emits structured WARN only when publicBaseUrl is missing', async () => {
+test('service startup warns when publicBaseUrl is missing and stays silent for a valid URL', async () => {
   const missing = await runService({});
   assert.match(missing.stderr, /"level":"warn"/);
   assert.match(missing.stderr, /"msg":"secure handoff is enabled but publicBaseUrl is not configured"/);
@@ -123,4 +123,19 @@ test('service startup emits structured WARN only when publicBaseUrl is missing',
 
   const configured = await runService({ publicBaseUrl: 'https://pages.example.test/pages' });
   assert.doesNotMatch(configured.stderr, /publicBaseUrl is not configured/);
+  assert.doesNotMatch(configured.stderr, /publicBaseUrl is invalid/);
+});
+
+test('service starts and warns once for an invalid publicBaseUrl', async t => {
+  for (const publicBaseUrl of ['ftp://pages.example.test/pages', 'https://[unparseable', '/pages']) {
+    await t.test(publicBaseUrl, async () => {
+      const result = await runService({ publicBaseUrl });
+      assert.match(result.stdout, /Server listening/);
+      const warnings = result.stderr.match(/"msg":"publicBaseUrl is invalid[^"]*"/g);
+      assert.equal(warnings?.length, 1);
+      assert.match(result.stderr, /"level":"warn".*"msg":"publicBaseUrl is invalid.*Sec-Fetch-Site/);
+      assert.match(result.stderr, /externally reachable absolute Pages base URL/);
+      assert.doesNotMatch(result.stderr, /publicBaseUrl is not configured/);
+    });
+  }
 });
