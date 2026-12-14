@@ -103,7 +103,7 @@ async function createShareViaApi(origin, cookie, body = {}) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Origin: origin,
+      Origin: origin, 'Sec-Fetch-Site': 'same-origin',
       'X-Forwarded-Proto': 'http',
       ...(cookie ? { Cookie: cookie } : {}),
     },
@@ -118,7 +118,7 @@ async function patchShare(origin, tokenId, canWriteAttachments, cookie) {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      Origin: origin,
+      Origin: origin, 'Sec-Fetch-Site': 'same-origin',
       ...(cookie ? { Cookie: cookie } : {}),
     },
     body: JSON.stringify({ canWriteAttachments }),
@@ -132,7 +132,7 @@ test('create share returns short URL only', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: origin,
+        Origin: origin, 'Sec-Fetch-Site': 'same-origin',
         'X-Forwarded-Proto': 'http',
       },
       body: JSON.stringify({ slug: 'p/docs/page', duration: '24h' }),
@@ -159,7 +159,7 @@ test('create share grants attachment writes only when asked, and only for a real
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Origin: origin,
+          Origin: origin, 'Sec-Fetch-Site': 'same-origin',
           'X-Forwarded-Proto': 'http',
         },
         body: JSON.stringify({ slug: 'p/docs/page', duration: '24h', ...payload }),
@@ -208,7 +208,7 @@ test('create share rejects unregistered content slugs', async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: origin,
+        Origin: origin, 'Sec-Fetch-Site': 'same-origin',
         'X-Forwarded-Proto': 'http',
       },
       body: JSON.stringify({ slug: 'p/docs/missing', duration: '24h' }),
@@ -328,7 +328,7 @@ test('patch rejects revoked, expired, malformed and unknown tokens in both direc
 
     response = await fetch(`${origin}/api/share/${expired.tokenId}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookie },
       body: JSON.stringify({ canWriteAttachments: 'yes' }),
     });
     assert.equal(response.status, 400);
@@ -353,7 +353,7 @@ test('short share URL sets access cookie and renders clean page in place', async
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: origin,
+        Origin: origin, 'Sec-Fetch-Site': 'same-origin',
         'X-Forwarded-Proto': 'http',
       },
       body: JSON.stringify({ slug: 'p/docs/page', duration: '24h' }),
@@ -405,7 +405,7 @@ test('auth middleware allows short share URL cookies to access target page', asy
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: origin,
+        Origin: origin, 'Sec-Fetch-Site': 'same-origin',
         'X-Forwarded-Proto': 'http',
         Cookie: cookie,
       },
@@ -450,7 +450,7 @@ test('a writable share cookie carries the capability without becoming authentica
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Origin: origin,
+          Origin: origin, 'Sec-Fetch-Site': 'same-origin',
           'X-Forwarded-Proto': 'http',
           Cookie: cookie,
         },
@@ -602,7 +602,7 @@ test('login and logout clear an existing share-access cookie (#102)', async () =
     const logout = await fetch(`${origin}/logout`, {
       method: 'POST',
       redirect: 'manual',
-      headers: { Origin: origin, Cookie: `${cookieHeader(sessionCookie)}; ${shareCookie}` },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: `${cookieHeader(sessionCookie)}; ${shareCookie}` },
     });
     assert.equal(logout.status, 302);
     assert.match(logout.headers.get('set-cookie'), new RegExp(`${shareCookieName.replace('.', '\\.')}=;[^,]*Max-Age=0`));
@@ -671,7 +671,7 @@ test('logout clears the browser copy of a share session but does not revoke the 
     const logout = await fetch(`${origin}/logout`, {
       method: 'POST',
       redirect: 'manual',
-      headers: { Origin: origin, Cookie: cookieHeader(sessionCookie) },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookieHeader(sessionCookie) },
     });
     assert.equal(logout.status, 302);
 

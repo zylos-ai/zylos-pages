@@ -8,29 +8,8 @@ import {
   updateLogicalPage,
 } from '../pages/page-store.js';
 import { browserBaseFromRequest, browserPath } from '../lib/browser-base.js';
+import { checkJsonCsrf } from '../security/request-origin.js';
 import { logger } from '../utils/logger.js';
-
-function csrfCheck(req, res) {
-  const expectedHost = req.headers.host;
-  const extractHost = (urlOrOrigin) => {
-    try { return new URL(urlOrOrigin).host; } catch { return null; }
-  };
-  const origin = req.headers.origin;
-  const referer = req.headers.referer;
-  if (origin && extractHost(origin) !== expectedHost) {
-    res.status(403).json({ error: 'CSRF validation failed' });
-    return false;
-  }
-  if (!origin && referer && extractHost(referer) !== expectedHost) {
-    res.status(403).json({ error: 'CSRF validation failed' });
-    return false;
-  }
-  if (!origin && !referer) {
-    res.status(403).json({ error: 'CSRF validation failed: missing Origin/Referer' });
-    return false;
-  }
-  return true;
-}
 
 function parseJsonBody(req, limit = 8192) {
   return new Promise((resolve, reject) => {
@@ -119,7 +98,7 @@ export function setupPageApi(app, config) {
   });
 
   app.post('/api/pages', async (req, res) => {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
     if (!requireOwner(res)) return;
 
     try {
@@ -160,7 +139,7 @@ export function setupPageApi(app, config) {
   // PATCH /api/pages/:pageId — move (uri) and/or rename (title). Share links
   // stay valid because shares are keyed by page_id, not uri.
   app.patch('/api/pages/:pageId', async (req, res) => {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
     if (!requireOwner(res)) return;
 
     try {
@@ -204,7 +183,7 @@ export function setupPageApi(app, config) {
   });
 
   app.delete('/api/pages/:pageId', (req, res) => {
-    if (!csrfCheck(req, res)) return;
+    if (!checkJsonCsrf(req, res, config)) return;
     if (!requireOwner(res)) return;
 
     try {

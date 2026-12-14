@@ -120,7 +120,7 @@ async function upload(origin, artifact, key, cookie, buffer = JPEG, type = 'imag
     // Manual, so a refusal that takes the form of a login redirect stays
     // visible instead of being followed into a 200 login page.
     redirect: 'manual',
-    headers: { Origin: origin, Cookie: cookie },
+    headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookie },
     body: formData(buffer, type, filename),
   });
 }
@@ -129,7 +129,7 @@ async function deleteAttachment(origin, artifact, attachmentId, cookie) {
   return fetch(`${origin}/api/attachments/${artifact}/${attachmentId}`, {
     method: 'DELETE',
     redirect: 'manual',
-    headers: { Origin: origin, Cookie: cookie },
+    headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookie },
   });
 }
 
@@ -138,7 +138,7 @@ async function patchSharePermission(origin, tokenId, canWriteAttachments, cookie
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      Origin: origin,
+      Origin: origin, 'Sec-Fetch-Site': 'same-origin',
       Cookie: cookie,
     },
     body: JSON.stringify({ canWriteAttachments }),
@@ -260,7 +260,7 @@ test('authenticated users can upload, list, read, and delete image attachments',
       const attachmentId = listed.attachments[0].attachmentId;
       res = await fetch(`${origin}/api/attachments/renovation-checklist/${attachmentId}`, {
         method: 'DELETE',
-        headers: { Origin: origin, Cookie: cookie },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookie },
       });
       assert.equal(res.status, 200);
       assert.deepEqual(await res.json(), { ok: true });
@@ -282,7 +282,7 @@ test('legacy auth.enabled=false still requires owner login for upload and delete
       let res = await fetch(`${origin}/api/attachments/renovation-checklist/photo-log`, {
         method: 'POST',
         redirect: 'manual',
-        headers: { Origin: origin },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
         body: formData(JPEG),
       });
       assert.equal(res.status, 302);
@@ -291,7 +291,7 @@ test('legacy auth.enabled=false still requires owner login for upload and delete
       res = await fetch(`${origin}/api/attachments/renovation-checklist/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`, {
         method: 'DELETE',
         redirect: 'manual',
-        headers: { Origin: origin },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
       });
       assert.equal(res.status, 302);
       assert.match(res.headers.get('location'), /^\/login(?:\?|$)/);
@@ -355,14 +355,14 @@ test('share viewers can list and read matching artifact attachments but cannot m
 
       res = await fetch(`${origin}/api/attachments/renovation-checklist/share-log`, {
         method: 'POST',
-        headers: { Origin: origin, Cookie: shareCookies },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: shareCookies },
         body: formData(JPEG),
       });
       assert.equal(res.status, 403);
 
       res = await fetch(`${origin}/api/attachments/renovation-checklist/${attachment.attachmentId}`, {
         method: 'DELETE',
-        headers: { Origin: origin, Cookie: shareCookies },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: shareCookies },
       });
       assert.equal(res.status, 403);
 
@@ -391,7 +391,7 @@ test('short share viewers remain read-only even when write permission is request
       res = await fetch(`${origin}/api/attachments/notes/wrong-artifact`, {
         method: 'POST',
         redirect: 'manual',
-        headers: { Origin: origin, Cookie: shareCookies },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: shareCookies },
         body: formData(JPEG),
       });
       expectLoginRedirect(res);
@@ -404,7 +404,7 @@ test('short share viewers remain read-only even when write permission is request
       res = await fetch(`${origin}/api/attachments/notes/${otherAttachment.attachmentId}`, {
         method: 'DELETE',
         redirect: 'manual',
-        headers: { Origin: origin, Cookie: shareCookies },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: shareCookies },
       });
       expectLoginRedirect(res);
     });
@@ -578,7 +578,7 @@ test('the attachment capability grants no auth-only surface', async () => {
       const create = await fetch(`${origin}/api/share`, {
         method: 'POST',
         redirect: 'manual',
-        headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: cookies },
+        headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookies },
         body: JSON.stringify({ slug: 'p/renovation-checklist', duration: '24h', canWriteAttachments: true }),
       });
       expectLoginRedirect(create);
@@ -592,7 +592,7 @@ test('the attachment capability grants no auth-only surface', async () => {
       const patch = await fetch(`${origin}/api/share/${share.tokenId}`, {
         method: 'PATCH',
         redirect: 'manual',
-        headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: cookies },
+        headers: { 'Content-Type': 'application/json', Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookies },
         body: JSON.stringify({ canWriteAttachments: true }),
       });
       expectLoginRedirect(patch);
@@ -600,7 +600,7 @@ test('the attachment capability grants no auth-only surface', async () => {
       const revoke = await fetch(`${origin}/api/share/${share.tokenId}`, {
         method: 'DELETE',
         redirect: 'manual',
-        headers: { Origin: origin, Cookie: cookies },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookies },
       });
       expectLoginRedirect(revoke);
 
@@ -786,7 +786,7 @@ test('a revoked token is refused before it can consume any rate-limit budget', a
         const res = await fetch(`${origin}/api/attachments/notes/rate-drain`, {
           method: 'POST',
           redirect: 'manual',
-          headers: { Origin: origin, Cookie: deadCookies },
+          headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: deadCookies },
           body: formData(JPEG),
         });
         expectLoginRedirect(res);
@@ -955,7 +955,7 @@ test('legacy tokens no longer authorize attachment access', async () => {
       let res = await fetch(`${origin}/api/attachments/renovation-checklist/legacy-readonly?token=${encodeURIComponent(readOnly.token)}`, {
         method: 'POST',
         redirect: 'manual',
-        headers: { Origin: origin },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
         body: formData(JPEG),
       });
       expectLoginRedirect(res);
@@ -963,7 +963,7 @@ test('legacy tokens no longer authorize attachment access', async () => {
       res = await fetch(`${origin}/api/attachments/renovation-checklist/legacy-editable?token=${encodeURIComponent(editable.token)}`, {
         method: 'POST',
         redirect: 'manual',
-        headers: { Origin: origin },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
         body: formData(JPEG),
       });
       expectLoginRedirect(res);
@@ -971,7 +971,7 @@ test('legacy tokens no longer authorize attachment access', async () => {
       res = await fetch(`${origin}/api/attachments/notes/legacy-wrong?token=${encodeURIComponent(editable.token)}`, {
         method: 'POST',
         redirect: 'manual',
-        headers: { Origin: origin },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
         body: formData(JPEG),
       });
       expectLoginRedirect(res);
@@ -979,7 +979,7 @@ test('legacy tokens no longer authorize attachment access', async () => {
       res = await fetch(`${origin}/api/attachments/renovation-checklist/not-found?token=${encodeURIComponent(readOnly.token)}`, {
         method: 'DELETE',
         redirect: 'manual',
-        headers: { Origin: origin },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
       });
       expectLoginRedirect(res);
     });
@@ -1000,7 +1000,7 @@ test('revoked and expired editable shares cannot mutate attachments', async () =
         const res = await fetch(`${origin}/api/attachments/renovation-checklist/revoked-log?token=${encodeURIComponent(token)}`, {
           method: 'POST',
           redirect: 'manual',
-          headers: { Origin: origin },
+          headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
           body: formData(JPEG),
         });
         expectLoginRedirect(res);
@@ -1114,13 +1114,13 @@ test('delete succeeds when stored file is missing and returns 404 when metadata 
 
       res = await fetch(`${origin}/api/attachments/delete-artifact/${attachment.attachmentId}`, {
         method: 'DELETE',
-        headers: { Origin: origin, Cookie: cookie },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookie },
       });
       assert.equal(res.status, 200);
 
       res = await fetch(`${origin}/api/attachments/delete-artifact/${attachment.attachmentId}`, {
         method: 'DELETE',
-        headers: { Origin: origin, Cookie: cookie },
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookie },
       });
       assert.equal(res.status, 404);
     });

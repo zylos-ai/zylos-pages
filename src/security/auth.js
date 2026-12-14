@@ -18,6 +18,7 @@ import {
 } from '../sharing/share-manager.js';
 import { browserBaseFromRequest, browserPath, browserRoot, cookiePathFromBase, isPathWithinBase } from '../lib/browser-base.js';
 import { OWNER_SESSION_COOKIE_NAME, pagesCookieHeader, setupCookieBoundary } from './cookie-boundary.js';
+import { isTrustedWriteRequest } from './request-origin.js';
 import { getMimeType, isAssetExtension, isMediaType } from '../utils/mime.js';
 import { AUTH_CARD_CSS } from '../templates/authCardStyles.js';
 import path from 'node:path';
@@ -397,7 +398,7 @@ function loginPageHtml(baseUrl, error, next) {
  * Browser-visible paths are derived from X-Forwarded-Prefix when Caddy strips
  * /pages before proxying; direct localhost access uses root-relative URLs.
  */
-export function setupAuth(app, authConfig, sharingConfig = { enabled: true }) {
+export function setupAuth(app, authConfig, sharingConfig = { enabled: true }, config = {}) {
   setupCookieBoundary(app);
   migratePasswordIfNeeded(authConfig);
 
@@ -484,30 +485,10 @@ export function setupAuth(app, authConfig, sharingConfig = { enabled: true }) {
 
   app.post(loginPath, loginPost);
 
-  // POST /logout — same-host CSRF protection
+  // POST /logout — same-origin CSRF protection
   function logoutPost(req, res) {
     if (authMisconfigured) return rejectAuthMisconfigured(req, res);
-    const expectedHost = req.headers.host;
-    const origin = req.headers.origin;
-    const referer = req.headers.referer;
-
-    function extractHost(urlOrOrigin) {
-      try {
-        return new URL(urlOrOrigin).host;
-      } catch {
-        return null;
-      }
-    }
-
-    if (origin) {
-      if (extractHost(origin) !== expectedHost) {
-        return res.status(403).send('Forbidden');
-      }
-    } else if (referer) {
-      if (extractHost(referer) !== expectedHost) {
-        return res.status(403).send('Forbidden');
-      }
-    } else {
+    if (!isTrustedWriteRequest(req, config)) {
       return res.status(403).send('Forbidden');
     }
 

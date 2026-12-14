@@ -90,7 +90,7 @@ async function withServer(fn) {
 function bridge(origin, pageId, cookie, operation, input, extra = {}) {
   return fetch(`${origin}/api/bridge/${pageId}`, {
     method: 'POST', redirect: 'manual',
-    headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json', ...(extra.headers || {}) },
+    headers: { Cookie: cookie, Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json', ...(extra.headers || {}) },
     body: JSON.stringify({ operation, input, ...(extra.body || {}) }),
   });
 }
@@ -263,7 +263,7 @@ test('bridge rejects requests and responses above fixed byte ceilings', async ()
   await withServer(async ({ origin, page, ownerCookie }) => {
     let response = await fetch(`${origin}/api/bridge/${page.pageId}`, {
       method: 'POST',
-      headers: { Cookie: ownerCookie, Origin: origin, 'Content-Type': 'application/json' },
+      headers: { Cookie: ownerCookie, Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
       body: JSON.stringify({ operation: 'state.get', input: { key: 'x', padding: 'x'.repeat(7 * 1024 * 1024) } }),
     });
     assert.equal(response.status, 413);

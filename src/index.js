@@ -17,6 +17,7 @@ import { initCache } from './cache/pageCache.js';
 import { startWatcher, stopWatcher } from './services/watchService.js';
 import { securityHeaders } from './security/headers.js';
 import { setupAuth } from './security/auth.js';
+import { configuredPublicUrl } from './security/request-origin.js';
 import { setupCookieBoundary } from './security/cookie-boundary.js';
 import { createRateLimiter } from './security/rateLimit.js';
 import { setupShareApi } from './routes/share-api.js';
@@ -31,7 +32,7 @@ import { setupBridgeApi } from './routes/bridge-api.js';
 import { setupHandoffRoutes } from './routes/handoff.js';
 import { handoffStore } from './handoff/handoff-store.js';
 import { startHandoffControlServer } from './handoff/handoff-control.js';
-import { warnIfPublicBaseUrlMissing } from './lib/public-base-url-guidance.js';
+import { publicBaseUrlGuidance, warnIfPublicBaseUrlMissing } from './lib/public-base-url-guidance.js';
 import { adminRoute } from './routes/admin.js';
 import { pageRoute } from './routes/pages.js';
 import { logger } from './utils/logger.js';
@@ -60,12 +61,18 @@ if (!config.enabled) {
   process.exit(0);
 }
 
-warnIfPublicBaseUrlMissing(config, (guidance) => {
+const publicBaseUrlMissing = warnIfPublicBaseUrlMissing(config, (guidance) => {
   logger.warn('secure handoff is enabled but publicBaseUrl is not configured', {
     configKey: 'publicBaseUrl',
     guidance,
   });
 });
+if (!publicBaseUrlMissing && !configuredPublicUrl(config)) {
+  logger.warn('publicBaseUrl is invalid; browser writes without Sec-Fetch-Site are rejected', {
+    configKey: 'publicBaseUrl',
+    guidance: publicBaseUrlGuidance(),
+  });
+}
 
 let server = null;
 let cleanupTimer = null;
@@ -126,7 +133,7 @@ async function main() {
   const sharingConfig = config.sharing || { enabled: true };
 
   // Cookie-based session authentication
-  setupAuth(app, config.auth || {}, sharingConfig);
+  setupAuth(app, config.auth || {}, sharingConfig, config);
 
   // Share API routes (after auth — requires authenticated session)
   if (sharingConfig.enabled !== false) {

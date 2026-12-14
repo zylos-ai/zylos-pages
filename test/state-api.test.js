@@ -118,7 +118,7 @@ function authConfig() {
 
 function sameOriginHeaders(origin, extra = {}) {
   return {
-    Origin: origin,
+    Origin: origin, 'Sec-Fetch-Site': 'same-origin',
     'Content-Type': 'application/json',
     ...extra,
   };
@@ -266,7 +266,7 @@ test('state API supports owner-authenticated CRUD', async () => {
 
     res = await fetch(`${origin}/api/state/${artifact}/key1`, {
       method: 'DELETE',
-      headers: { Origin: origin },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
     });
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { ok: true });
@@ -308,7 +308,7 @@ test('state API CSRF checks mutating requests only', async () => {
 
     res = await fetch(`${origin}/api/state/csrf/key`, {
       method: 'PUT',
-      headers: sameOriginHeaders(origin, { Origin: 'https://evil.test' }),
+      headers: { Origin: 'https://evil.test', 'Content-Type': 'application/json' },
       body: JSON.stringify({ value: true }),
     });
     assert.equal(res.status, 403);
@@ -318,7 +318,7 @@ test('state API CSRF checks mutating requests only', async () => {
     // exception is route-local to share unlock and must not reach this gate.
     res = await fetch(`${origin}/api/state/csrf/key`, {
       method: 'PUT',
-      headers: sameOriginHeaders(origin, { Origin: 'null' }),
+      headers: { Origin: 'null', 'Content-Type': 'application/json' },
       body: JSON.stringify({ value: true }),
     });
     assert.equal(res.status, 403);
@@ -328,7 +328,7 @@ test('state API CSRF checks mutating requests only', async () => {
       headers: { Referer: `${origin}/page`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ value: true }),
     });
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 403);
 
     res = await fetch(`${origin}/api/state/csrf/key2`, {
       method: 'DELETE',
@@ -417,7 +417,7 @@ test('state API rejects legacy share-token CRUD for the matching artifact', asyn
     res = await fetch(`${origin}/api/state/shared-state/checklist?token=${encodeURIComponent(token)}`, {
       method: 'DELETE',
       redirect: 'manual',
-      headers: { Origin: origin },
+      headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
     });
     expectLoginRedirect(res);
   });
@@ -801,7 +801,7 @@ test('share state rate limits have token and IP dimensions and separate set/dele
 
     // Delete has its own bucket; exhausting state:set must not drain it.
     assert.equal((await fetch(`${origin}/api/state/state-rate/one`, {
-      method: 'DELETE', headers: { Origin: origin, Cookie: cookies },
+      method: 'DELETE', headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookies },
     })).status, 200);
 
   }, { state });
@@ -848,13 +848,13 @@ test('state mutation audit covers success, rate limit, CSRF, invalid input, unkn
         body: '{',
       })).status, 400);
       assert.equal((await fetch(`${origin}/api/state/state-audit/bad$key`, {
-        method: 'DELETE', headers: { Origin: origin, Cookie: cookies },
+        method: 'DELETE', headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookies },
       })).status, 400);
       // Invalid requests are deliberately charged, so clear the in-memory
       // seam before exercising the distinct idempotent-success outcome.
       resetShareWriteQuota();
       assert.equal((await fetch(`${origin}/api/state/state-audit/missing`, {
-        method: 'DELETE', headers: { Origin: origin, Cookie: cookies },
+        method: 'DELETE', headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', Cookie: cookies },
       })).status, 200);
     });
 
@@ -875,7 +875,7 @@ test('state mutation audit covers success, rate limit, CSRF, invalid input, unkn
   await withServer(authConfig(), async ({ origin, fetch }) => {
     const audits = await captureStateAuditLines(async () => {
       assert.equal((await fetch(`${origin}/api/state/not-registered/key`, {
-        method: 'DELETE', headers: { Origin: origin },
+        method: 'DELETE', headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin' },
       })).status, 404);
     });
     assert.ok(audits.some(line => line.reason === 'unknown_page' && line.status === 404));

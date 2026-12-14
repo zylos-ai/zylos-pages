@@ -7,6 +7,7 @@ import {
   setStateValueWithinQuota,
 } from '../state/state-store.js';
 import { getLogicalPage } from '../pages/page-store.js';
+import { checkJsonCsrf } from '../security/request-origin.js';
 import { consumeShareWriteQuota } from '../security/share-write-limit.js';
 import { logger } from '../utils/logger.js';
 
@@ -30,37 +31,6 @@ function validateKey(key) {
 
 function jsonByteLength(value) {
   return Buffer.byteLength(value, 'utf8');
-}
-
-/**
- * CSRF validation via Origin/Referer headers.
- * Same approach as the attachment API.
- */
-function csrfCheck(req, res) {
-  const expectedHost = req.headers.host;
-
-  function extractHost(urlOrOrigin) {
-    try { return new URL(urlOrOrigin).host; } catch { return null; }
-  }
-
-  const origin = req.headers.origin;
-  const referer = req.headers.referer;
-
-  if (origin) {
-    if (extractHost(origin) !== expectedHost) {
-      res.status(403).json({ error: 'CSRF validation failed' });
-      return false;
-    }
-  } else if (referer) {
-    if (extractHost(referer) !== expectedHost) {
-      res.status(403).json({ error: 'CSRF validation failed' });
-      return false;
-    }
-  } else {
-    res.status(403).json({ error: 'CSRF validation failed: missing Origin/Referer' });
-    return false;
-  }
-  return true;
 }
 
 function parseJsonBody(req) {
@@ -229,7 +199,7 @@ export function setupStateApi(app, config = {}) {
       return res.status(400).json({ error: 'Invalid key' });
     })
     .put((req, res) => {
-      if (!csrfCheck(req, res)) {
+      if (!checkJsonCsrf(req, res, config)) {
         auditMutation(req, res, 'set', { result: 'denied', status: 403, reason: 'csrf' });
         return;
       }
@@ -242,7 +212,7 @@ export function setupStateApi(app, config = {}) {
       return res.status(400).json({ error: 'Invalid key' });
     })
     .delete((req, res) => {
-      if (!csrfCheck(req, res)) {
+      if (!checkJsonCsrf(req, res, config)) {
         auditMutation(req, res, 'delete', { result: 'denied', status: 403, reason: 'csrf' });
         return;
       }
@@ -256,7 +226,7 @@ export function setupStateApi(app, config = {}) {
     });
 
   app.put('/api/state/:artifact/:key', async (req, res) => {
-    if (!csrfCheck(req, res)) {
+    if (!checkJsonCsrf(req, res, config)) {
       auditMutation(req, res, 'set', { result: 'denied', status: 403, reason: 'csrf' });
       return;
     }
@@ -309,7 +279,7 @@ export function setupStateApi(app, config = {}) {
   });
 
   app.delete('/api/state/:artifact/:key', (req, res) => {
-    if (!csrfCheck(req, res)) {
+    if (!checkJsonCsrf(req, res, config)) {
       auditMutation(req, res, 'delete', { result: 'denied', status: 403, reason: 'csrf' });
       return;
     }
