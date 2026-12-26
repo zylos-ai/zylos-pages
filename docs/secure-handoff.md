@@ -178,6 +178,20 @@ Ask the process instead:
   `warning: "public_base_url_private"`. Hosts are judged after URL
   normalization (so `2130706433` and `0x7f.1` are 127.0.0.1); DNS names other
   than `localhost` are not resolved.
+- `{"operation":"verify","url":"<link>"}` tells a thread that received a link
+  from another thread of the same agent whether this Pages instance handed it
+  out and it is still usable, without the management token and without
+  changing any state (no expiry side effect, no `viewedAt`, no waiter woken).
+  `publicBase` must be `ok` and external (else `not_external`). The link is
+  compared as a parsed URL: the origin must equal the `publicBase` origin
+  (else `foreign_host`), the pathname must be exactly
+  `<publicBase path>/handoff/<32 lowercase hex>`, with no query, fragment or
+  userinfo (else `bad_id`). Then: `not_found` (unknown id, including every
+  link from before a restart), `expired`, `revoked`, `used` (a reveal that was
+  viewed; a submit that was submitted or consumed), or
+  `{"ok":true,"kind":"reveal"|"submit","state":"pending","expiresAt":…}`.
+  Answers never carry the value, the tokens or the creator, and neither the
+  URL nor the id is logged.
 - `create` and `create_reveal` responses carry `external` for the returned
   `submitUrl` / `revealUrl`. When it is `false`, they also carry `warning`
   (`public_base_url_missing`, `public_base_url_invalid` or

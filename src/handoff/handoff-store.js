@@ -354,6 +354,20 @@ export class HandoffStore {
     return { id, manageToken, createdAt, expiresAt: createdAt + ttlMs };
   }
 
+  // Read-only look at a handoff by id alone, for `verify`: no manage token, so it
+  // returns only what is safe for any local caller (never the value, the tokens
+  // or who created it) and changes nothing — it reads the map directly instead of
+  // _live(), which expires sessions as a side effect, and touches no timestamp or
+  // waiter. Expiry is judged here against now, the same rule _live() applies.
+  peek(id) {
+    const session = this.sessions.get(id);
+    if (!session) return { found: false };
+    const kind = session.mode === 'reveal' ? 'reveal' : 'submit';
+    const terminal = ['consumed', 'viewed', 'revoked', 'submitted'].includes(session.state);
+    const expired = session.state === 'expired' || (!terminal && session.expiresAt <= this.now());
+    return { found: true, kind, state: expired ? 'expired' : session.state, expiresAt: session.expiresAt };
+  }
+
   _live(id) {
     const session = this.sessions.get(id);
     if (!session) return null;

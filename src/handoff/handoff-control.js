@@ -15,6 +15,46 @@ function publicBase(config) {
   return String(configured).replace(/\/+$/, '');
 }
 
+const HANDOFF_ID_RE = /^[0-9a-f]{32}$/;
+
+// `verify {url}`: is this a live handoff link this Pages instance handed out?
+// For a thread that received a link from another thread of the same agent and
+// must not forward a forged one. All checks are here so callers never redo them:
+// the configured publicBaseUrl must be external; the link is compared as a parsed
+// URL (same origin, pathname exactly <base path>/handoff/<32 hex>, no query,
+// fragment or userinfo), so `…/<id>/../x`, `?x` and `user@host` forms fail; the
+// id is looked up read-only (store.peek). Answers never carry the value, tokens
+// or creator, and neither the URL nor the id is logged.
+export function verifyLink(url, store, config, now = Date.now()) {
+  const base = publicBaseState(config);
+  if (base.state !== 'ok' || !base.external) return { ok: false, error: 'not_external' };
+  let link;
+  let root;
+  try {
+    link = new URL(String(url ?? ''));
+    root = new URL(base.value);
+  } catch {
+    return { ok: false, error: 'bad_id' };
+  }
+  if (link.origin !== root.origin) return { ok: false, error: 'foreign_host' };
+  if (link.username || link.password || link.search || link.hash || String(url).includes('#') || String(url).includes('?')) {
+    return { ok: false, error: 'bad_id' };
+  }
+  const prefix = `${root.pathname.replace(/\/+$/, '')}/handoff/`;
+  if (!link.pathname.startsWith(prefix)) return { ok: false, error: 'bad_id' };
+  const id = link.pathname.slice(prefix.length);
+  if (!HANDOFF_ID_RE.test(id)) return { ok: false, error: 'bad_id' };
+  const seen = store.peek(id);
+  if (!seen.found) return { ok: false, error: 'not_found' };
+  if (seen.state === 'expired') return { ok: false, error: 'expired', kind: seen.kind };
+  if (seen.state === 'revoked') return { ok: false, error: 'revoked', kind: seen.kind };
+  // used: a reveal link already opened; a submit link already filled in or taken
+  if (seen.state !== (seen.kind === 'reveal' ? 'ready' : 'waiting')) {
+    return { ok: false, error: 'used', kind: seen.kind, state: seen.state };
+  }
+  return { ok: true, kind: seen.kind, state: 'pending', expiresAt: seen.expiresAt };
+}
+
 async function removeStaleSocket(socketPath) {
   try {
     const stat = fs.lstatSync(socketPath);
@@ -92,6 +132,8 @@ async function dispatch(request, socket, store, config, abortController) {
       // Read-only: the publicBaseUrl this running process uses (configuration
       // changes apply only after a restart), so agents never read config.json.
       return { ok: true, publicBase: publicBaseState(config) };
+    case 'verify':
+      return verifyLink(request.url, store, config);
     case 'status':
       return { ok: true, ...store.status(id, manageToken) };
     case 'consume':
