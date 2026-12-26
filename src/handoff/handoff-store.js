@@ -363,7 +363,7 @@ export class HandoffStore {
     const session = this.sessions.get(id);
     if (!session) return { found: false };
     const kind = session.mode === 'reveal' ? 'reveal' : 'submit';
-    const terminal = ['consumed', 'viewed', 'revoked', 'submitted'].includes(session.state);
+    const terminal = ['consumed', 'viewed', 'revoked'].includes(session.state); // as _live(): a submitted handoff still expires
     const expired = session.state === 'expired' || (!terminal && session.expiresAt <= this.now());
     return { found: true, kind, state: expired ? 'expired' : session.state, expiresAt: session.expiresAt };
   }

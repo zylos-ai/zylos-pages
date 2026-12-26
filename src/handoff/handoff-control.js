@@ -20,12 +20,13 @@ const HANDOFF_ID_RE = /^[0-9a-f]{32}$/;
 // `verify {url}`: is this a live handoff link this Pages instance handed out?
 // For a thread that received a link from another thread of the same agent and
 // must not forward a forged one. All checks are here so callers never redo them:
-// the configured publicBaseUrl must be external; the link is compared as a parsed
-// URL (same origin, pathname exactly <base path>/handoff/<32 hex>, no query,
-// fragment or userinfo), so `…/<id>/../x`, `?x` and `user@host` forms fail; the
+// the configured publicBaseUrl must be external; the link is parsed (another
+// origin is foreign_host; a pathname other than <base path>/handoff/<32 hex> is
+// bad_id) and then must equal, character for character, the link Pages issues,
+// so a query, fragment, userinfo or any other spelling is bad_id too; the
 // id is looked up read-only (store.peek). Answers never carry the value, tokens
 // or creator, and neither the URL nor the id is logged.
-export function verifyLink(url, store, config, now = Date.now()) {
+export function verifyLink(url, store, config) {
   const base = publicBaseState(config);
   if (base.state !== 'ok' || !base.external) return { ok: false, error: 'not_external' };
   let link;
@@ -37,13 +38,15 @@ export function verifyLink(url, store, config, now = Date.now()) {
     return { ok: false, error: 'bad_id' };
   }
   if (link.origin !== root.origin) return { ok: false, error: 'foreign_host' };
-  if (link.username || link.password || link.search || link.hash || String(url).includes('#') || String(url).includes('?')) {
-    return { ok: false, error: 'bad_id' };
-  }
   const prefix = `${root.pathname.replace(/\/+$/, '')}/handoff/`;
   if (!link.pathname.startsWith(prefix)) return { ok: false, error: 'bad_id' };
   const id = link.pathname.slice(prefix.length);
   if (!HANDOFF_ID_RE.test(id)) return { ok: false, error: 'bad_id' };
+  // The input must be exactly the link Pages hands out: URL parsing normalizes
+  // (`x/../`, an embedded newline, surrounding blanks, an upper-case host or an
+  // explicit default port, backslashes), and the receiving thread forwards the
+  // string it was given, which would then read differently from what was checked.
+  if (String(url) !== `${publicBase(config)}/handoff/${id}`) return { ok: false, error: 'bad_id' };
   const seen = store.peek(id);
   if (!seen.found) return { ok: false, error: 'not_found' };
   if (seen.state === 'expired') return { ok: false, error: 'expired', kind: seen.kind };

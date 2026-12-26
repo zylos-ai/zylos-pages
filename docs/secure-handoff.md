@@ -185,8 +185,11 @@ Ask the process instead:
   `publicBase` must be `ok` and external (else `not_external`). The link is
   compared as a parsed URL: the origin must equal the `publicBase` origin
   (else `foreign_host`), the pathname must be exactly
-  `<publicBase path>/handoff/<32 lowercase hex>`, with no query, fragment or
-  userinfo (else `bad_id`). Then: `not_found` (unknown id, including every
+  `<publicBase path>/handoff/<32 lowercase hex>` (else `bad_id`), and the whole
+  input must equal, character for character, the link Pages issues: a query,
+  fragment, userinfo, surrounding blanks, `x/../`, an upper-case host, an
+  explicit default port or backslashes are `bad_id`, because the receiving
+  thread forwards the string it was given. Then: `not_found` (unknown id, including every
   link from before a restart), `expired`, `revoked`, `used` (a reveal that was
   viewed; a submit that was submitted or consumed), or
   `{"ok":true,"kind":"reveal"|"submit","state":"pending","expiresAt":…}`.

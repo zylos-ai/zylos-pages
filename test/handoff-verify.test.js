@@ -53,6 +53,10 @@ test('verify: expired, used and revoked links are refused with their own codes',
   // used: a submit link already filled in (state set as the submit route leaves it)
   store.sessions.get(submit.id).state = 'submitted';
   assert.deepEqual(verifyLink(url(submit.id), store, CONFIG), { ok: false, error: 'used', kind: 'submit', state: 'submitted' });
+  // a submitted handoff still expires, as _live() judges it (only consumed / viewed / revoked are final)
+  clock += 5 * 60_000;
+  assert.deepEqual(verifyLink(url(submit.id), store, CONFIG), { ok: false, error: 'expired', kind: 'submit' });
+  clock -= 5 * 60_000;
   store.sessions.get(submit.id).state = 'consumed';
   assert.equal(verifyLink(url(submit.id), store, CONFIG).error, 'used');
   // revoked: its own code
@@ -85,6 +89,17 @@ test('verify: compared as a parsed URL; another host, extra path, query, fragmen
     [undefined, 'bad_id'],
   ];
   for (const [link, error] of cases) assert.deepEqual(verifyLink(link, store, CONFIG), { ok: false, error }, String(link));
+  // written differently from the link Pages issued: URL parsing would normalize each of these to the real link, but
+  // the receiving thread forwards the string it was given, so anything not character-for-character equal is bad_id
+  for (const link of [
+    `https://agent.example/pages/x/../handoff/${id}`,
+    `https://agent.example/pages/handoff/${id.slice(0, 16)}\n${id.slice(16)}`,
+    ` https://agent.example/pages/handoff/${id} `,
+    `https://AGENT.EXAMPLE:443/pages/handoff/${id}`,
+    `https:\\agent.example\\pages\\handoff\\${id}`,
+  ]) {
+    assert.deepEqual(verifyLink(link, store, CONFIG), { ok: false, error: 'bad_id' }, JSON.stringify(link));
+  }
   // control: the same id under the right prefix is ok
   assert.equal(verifyLink(`${BASE}/handoff/${id}`, store, CONFIG).ok, true);
 });

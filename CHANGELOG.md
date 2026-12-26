@@ -10,8 +10,8 @@
   link out and it is still usable (`ok` with `kind` and `expiresAt`, or
   `foreign_host` / `bad_id` / `not_found` / `expired` / `used` / `revoked` /
   `not_external`). It needs no management token, changes no state, never
-  returns the value, and compares the link as a parsed URL against the
-  running process's `publicBase`. Requires the `info` / `external` change
+  returns the value, and accepts only the link exactly as this process issues
+  it (same origin as `publicBase`, character for character). Requires the `info` / `external` change
   above (#230).
 - Agents can tell whether a returned link opens for an external reader
   without reading `config.json`. The secure-handoff client accepts
