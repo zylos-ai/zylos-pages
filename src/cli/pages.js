@@ -40,6 +40,7 @@ import {
   rotateSharePasswordKeyring,
 } from '../sharing/share-password-keyring.js';
 import { normalizeSlug } from '../utils/slug.js';
+import { linkExternality } from '../lib/public-base-url-guidance.js';
 
 const READ_CAPABILITIES = new Set(['state.read', 'attachment.read']);
 const READ_CAPABILITY_WARNING = '[pages] warning: read-capable HTML pages can still use browser channels that CSP cannot fully block, including WebRTC, preconnect, and DNS. Grant read capabilities only to trusted pages.';
@@ -146,6 +147,7 @@ function humanize(result) {
     return [
       `Share link created for: ${result.uri}`,
       `URL: ${result.shortUrl}`,
+      ...(result.external === false ? [`Not external (${result.warning}): this link opens only on this machine; set publicBaseUrl before sharing it`] : []),
       `Duration: ${result.duration}`,
       `Expires: ${result.expiresAt ? new Date(Number(result.expiresAt)).toISOString() : 'never'}`,
       ...(result.protection?.type === 'password' ? [`Password (secret): ${result.protection.password}`] : []),
@@ -272,13 +274,23 @@ function shareSlugForUri(uri) {
   throw new CliError('page_missing', `logical page not found: ${normalized}`);
 }
 
+// Whether a share link can be given to someone outside this machine. The base
+// can come from PAGES_BASE_URL, so the reason names that variable when it is set.
+function shareExternality(shortUrl, config) {
+  const facts = linkExternality(shortUrl, config);
+  if (facts.external || !process.env.PAGES_BASE_URL) return facts;
+  return { external: false, warning: 'pages_base_url_not_absolute' };
+}
+
 function formatShare(share, config = getConfig()) {
+  const shortUrl = `${getBaseUrl(config)}/s/${share.tokenId}`;
   return {
     tokenId: share.tokenId,
     expiresAt: share.expiresAt,
     createdAt: share.createdAt,
     canWriteAttachments: share.canWriteAttachments === true,
-    shortUrl: `${getBaseUrl(config)}/s/${share.tokenId}`,
+    shortUrl,
+    ...shareExternality(shortUrl, config),
     protection: {
       type: share.passwordProtected === true ? 'password' : 'none',
       retrievable: share.passwordProtected === true,
@@ -444,6 +456,7 @@ async function commandShare(args) {
     if (error?.code) throw new CliError(error.code, error.message);
     throw error;
   }
+  const shortUrl = `${getBaseUrl(config)}/s/${result.tokenId}`;
   output({
     ok: true,
     command: 'share',
@@ -453,7 +466,8 @@ async function commandShare(args) {
     tokenId: result.tokenId,
     expiresAt: result.expiresAt,
     canWriteAttachments: result.canWriteAttachments,
-    shortUrl: `${getBaseUrl(config)}/s/${result.tokenId}`,
+    shortUrl,
+    ...shareExternality(shortUrl, config),
     protection: protectedShare
       ? { type: 'password', password: result.password }
       : { type: 'none' },

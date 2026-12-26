@@ -159,3 +159,20 @@ reachable URL when it is unknown; it must not infer the value from forwarded
 host/protocol headers. Relative or absent configuration retains only the legacy
 fallback for direct same-origin access to the local listener and can make
 reverse-proxied handoff POSTs fail closed with `403`.
+
+Agents must not read `config.json` to decide whether a link can be given out:
+the file can differ from what the running process uses until Pages restarts.
+Ask the process instead:
+
+- `{"operation":"info"}` returns
+  `{"ok":true,"publicBase":{"state":"ok"|"missing"|"invalid","value":…,"external":true|false}}`
+  for the configuration the running process loaded. `missing` means unset or
+  blank; `invalid` means set but not an absolute `http(s)` URL (for example
+  `agent.example/pages`). Both carry the configuration `guidance` text.
+- `create` and `create_reveal` responses carry `external` for the returned
+  `submitUrl` / `revealUrl`. When it is `false`, they also carry `warning`
+  (`public_base_url_missing` or `public_base_url_invalid`); the link is still
+  returned for same-machine use, but must not be given to an external reader.
+- Share responses from `src/cli/pages.js share` / `shares` carry the same
+  `external` field for `shortUrl` (`pages_base_url_not_absolute` when the
+  `PAGES_BASE_URL` override is set and not absolute).

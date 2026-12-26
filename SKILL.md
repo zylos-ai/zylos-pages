@@ -135,13 +135,20 @@ total, default and maximum 5 MiB); await returns `{"files":[{filename,
 contentType,size,data}]}` with `data` in base64. To give the human a value or
 files once, send `create_reveal` with either `value` or `files` (1–10 entries
 of `{filename, contentType, data}` in base64, 5 MiB in total) and give them
-only the `revealUrl`; files download once (several as one ZIP). When Pages is behind a reverse
-proxy, `publicBaseUrl` is required: ask the owner for the externally reachable
-absolute Pages base URL and set it in
-`~/zylos/components/pages/config.json`. Never infer it from forwarded headers.
-Missing configuration is warned during install, upgrade, and service startup;
-the handoff trust check remains fail closed. Full protocol and cleanup guidance
-is in `docs/secure-handoff.md`.
+only the `revealUrl`; files download once (several as one ZIP).
+
+Before giving any returned link to a person, decide from Pages itself, never by
+reading `config.json`: every `create`, `create_reveal` and share response
+carries `external`, and `{"operation":"info"}` on the same client returns
+`publicBase` (`state` `ok` / `missing` / `invalid`, `external`) for the running
+process. Only `external: true` links open for someone outside this machine.
+When it is `false`, do not send the link: ask the owner for the externally
+reachable absolute Pages base URL, set `publicBaseUrl` in
+`~/zylos/components/pages/config.json`, restart Pages (configuration applies
+only after a restart), and check `info` again. Never infer the URL from
+forwarded headers. `service_unavailable` from the client means Pages is not
+running: no link can be judged or sent. Full protocol and cleanup guidance is
+in `docs/secure-handoff.md`.
 
 To collect a file (for example a key file or a document) instead of typed text,
 add `"accept":"file"` and optionally `"maxBytes"` (1 MiB by default, at most

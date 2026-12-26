@@ -3,6 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { DATA_DIR } from '../lib/config.js';
 import { HANDOFF_MAX_FILE_BYTES, handoffStore } from './handoff-store.js';
+import { linkExternality, publicBaseState } from '../lib/public-base-url-guidance.js';
 
 export const HANDOFF_CONTROL_SOCKET = path.join(DATA_DIR, 'handoff-control.sock');
 // A create_reveal request may carry files as base64, so the local socket
@@ -64,10 +65,12 @@ async function dispatch(request, socket, store, config, abortController) {
         maxBytes: request.maxBytes,
         maxFiles: request.maxFiles,
       });
+      const submitUrl = `${publicBase(config)}/handoff/${created.id}`;
       return {
         ok: true,
         ...created,
-        submitUrl: `${publicBase(config)}/handoff/${created.id}`,
+        submitUrl,
+        ...linkExternality(submitUrl, config),
       };
     }
     case 'create_reveal': {
@@ -77,12 +80,18 @@ async function dispatch(request, socket, store, config, abortController) {
         ttlMs: request.ttlMs,
         label: request.label,
       });
+      const revealUrl = `${publicBase(config)}/handoff/${created.id}`;
       return {
         ok: true,
         ...created,
-        revealUrl: `${publicBase(config)}/handoff/${created.id}`,
+        revealUrl,
+        ...linkExternality(revealUrl, config),
       };
     }
+    case 'info':
+      // Read-only: the publicBaseUrl this running process uses (configuration
+      // changes apply only after a restart), so agents never read config.json.
+      return { ok: true, publicBase: publicBaseState(config) };
     case 'status':
       return { ok: true, ...store.status(id, manageToken) };
     case 'consume':
