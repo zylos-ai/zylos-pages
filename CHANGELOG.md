@@ -9,7 +9,7 @@
   `{"operation":"info"}` and returns `publicBase` (`state` `ok` / `missing` /
   `invalid`, `external`) for the configuration the running process loaded.
   `create`, `create_reveal` and share responses carry `external` (and a
-  `warning` when it is `false`). `external: true` means an absolute http(s)
+  `warning` when it is `false` or the host is private). `external: true` means an absolute http(s)
   URL in public form: loopback, unspecified and link-local hosts are
   `external: false` (`public_base_url_local`); private-network hosts stay
   `external: true` with `public_base_url_private`. Links are still returned
