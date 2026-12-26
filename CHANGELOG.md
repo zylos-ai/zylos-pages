@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Added
+
+- A thread that receives a handoff link from another thread of the same
+  agent can check it before forwarding it: `{"operation":"verify","url":…}`
+  on the secure-handoff client answers whether this Pages instance handed the
+  link out and it is still usable (`ok` with `kind` and `expiresAt`, or
+  `foreign_host` / `bad_id` / `not_found` / `expired` / `used` / `revoked` /
+  `not_external`). It needs no management token, changes no state, never
+  returns the value, and compares the link as a parsed URL against the
+  running process's `publicBase`. Requires the `info` / `external` change
+  above (#230).
+- Agents can tell whether a returned link opens for an external reader
+  without reading `config.json`. The secure-handoff client accepts
+  `{"operation":"info"}` and returns `publicBase` (`state` `ok` / `missing` /
+  `invalid`, `external`) for the configuration the running process loaded.
+  `create`, `create_reveal` and share responses carry `external` (and a
+  `warning` when it is `false` or the host is private). `external: true` means an absolute http(s)
+  URL in public form: loopback, unspecified and link-local hosts are
+  `external: false` (`public_base_url_local`); private-network hosts stay
+  `external: true` with `public_base_url_private`. Links are still returned
+  unchanged.
+
 ## [0.19.5] - 2026-12-14
 
 ### Fixed

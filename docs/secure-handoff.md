@@ -159,3 +159,46 @@ reachable URL when it is unknown; it must not infer the value from forwarded
 host/protocol headers. Relative or absent configuration retains only the legacy
 fallback for direct same-origin access to the local listener and can make
 reverse-proxied handoff POSTs fail closed with `403`.
+
+Agents must not read `config.json` to decide whether a link can be given out:
+the file can differ from what the running process uses until Pages restarts.
+Ask the process instead:
+
+- `{"operation":"info"}` returns
+  `{"ok":true,"publicBase":{"state":"ok"|"missing"|"invalid","value":…,"external":true|false}}`
+  for the configuration the running process loaded. `missing` means unset or
+  blank; `invalid` means set but not an absolute `http(s)` URL (for example
+  `agent.example/pages`). Both carry the configuration `guidance` text.
+  `external: true` means an absolute http(s) URL in public form, not that
+  every reader can reach it. An `ok` value whose host is loopback
+  (127.0.0.0/8, `localhost`, `::1`), unspecified (`0.0.0.0`, `::`) or
+  link-local (169.254/16, fe80::/10) reports `external: false` and
+  `warning: "public_base_url_local"`; a private-network host (10/8,
+  172.16/12, 192.168/16, fc00::/7) reports `external: true` and
+  `warning: "public_base_url_private"`. Hosts are judged after URL
+  normalization (so `2130706433` and `0x7f.1` are 127.0.0.1); DNS names other
+  than `localhost` are not resolved.
+- `{"operation":"verify","url":"<link>"}` tells a thread that received a link
+  from another thread of the same agent whether this Pages instance handed it
+  out and it is still usable, without the management token and without
+  changing any state (no expiry side effect, no `viewedAt`, no waiter woken).
+  `publicBase` must be `ok` and external (else `not_external`). The link is
+  compared as a parsed URL: the origin must equal the `publicBase` origin
+  (else `foreign_host`), the pathname must be exactly
+  `<publicBase path>/handoff/<32 lowercase hex>`, with no query, fragment or
+  userinfo (else `bad_id`). Then: `not_found` (unknown id, including every
+  link from before a restart), `expired`, `revoked`, `used` (a reveal that was
+  viewed; a submit that was submitted or consumed), or
+  `{"ok":true,"kind":"reveal"|"submit","state":"pending","expiresAt":…}`.
+  Answers never carry the value, the tokens or the creator, and neither the
+  URL nor the id is logged.
+- `create` and `create_reveal` responses carry `external` for the returned
+  `submitUrl` / `revealUrl`. When it is `false`, they also carry `warning`
+  (`public_base_url_missing`, `public_base_url_invalid` or
+  `public_base_url_local`; `public_base_url_private` accompanies
+  `external: true`); the link is still returned for same-machine use, but a
+  `false` link must not be given to an external reader.
+- Share responses from `src/cli/pages.js share` / `shares` carry the same
+  `external` field for `shortUrl`; when the `PAGES_BASE_URL` override is set
+  the warnings are `pages_base_url_not_absolute`, `pages_base_url_local` and
+  `pages_base_url_private`.
