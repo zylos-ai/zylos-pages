@@ -12,6 +12,7 @@ import test from 'node:test';
 import { startHandoffControlServer } from '../src/handoff/handoff-control.js';
 import { HandoffStore } from '../src/handoff/handoff-store.js';
 import {
+  hostClass,
   isExternalUrl,
   linkExternality,
   publicBaseState,
@@ -23,6 +24,8 @@ const pagesCli = path.join(repoRoot, 'src/cli/pages.js');
 
 const OK = 'https://agent.example/pages';
 const NO_SCHEME = 'agent.example/pages';
+const LOCAL = 'http://127.0.0.1:3000/pages';
+const PRIVATE = 'http://192.168.1.20:3000/pages';
 
 function runHandoffCli(dataDir, request) {
   const env = { ...process.env, PAGES_DATA_DIR: dataDir };
@@ -62,6 +65,34 @@ test('isExternalUrl accepts only absolute http(s) URLs', () => {
   }
 });
 
+test('hostClass: loopback, unspecified and link-local are local; RFC 1918 / ULA are private', () => {
+  for (const host of ['127.0.0.1', '127.255.0.9', 'localhost', 'LOCALHOST', 'pages.localhost', 'localhost.',
+    '0.0.0.0', '169.254.10.1', '[::1]', '[::]', '[fe80::1]', '[febf::1]', '[::ffff:7f00:1]']) {
+    assert.equal(hostClass(host), 'local', host);
+  }
+  for (const host of ['10.0.0.5', '172.16.0.1', '172.31.255.255', '192.168.1.2', '[fc00::1]', '[fdff::1]',
+    '[::ffff:c0a8:102]']) {
+    assert.equal(hostClass(host), 'private', host);
+  }
+  for (const host of ['agent.example', '172.15.0.1', '172.32.0.1', '169.253.1.1', '11.0.0.1', '192.169.0.1',
+    '[2001:db8::1]', '[fec0::1]', '[fe00::1]', '8.8.8.8']) {
+    assert.equal(hostClass(host), 'public', host);
+  }
+});
+
+test('links: local hosts are not external, private hosts are external with a warning', () => {
+  // URL normalizes these spellings to 127.0.0.1 before the host is judged
+  for (const url of [`${LOCAL}/handoff/x`, 'http://localhost/pages/s/x', 'http://[::1]/x', 'http://0.0.0.0/x',
+    'http://169.254.169.254/x', 'http://[fe80::1]/x', 'http://2130706433/x', 'http://0x7f.1/x', 'http://[::ffff:127.0.0.1]/x']) {
+    assert.equal(isExternalUrl(url), false, url);
+    assert.deepEqual(linkExternality(url, { publicBaseUrl: LOCAL }), { external: false, warning: 'public_base_url_local' }, url);
+  }
+  for (const url of [`${PRIVATE}/handoff/x`, 'http://10.1.2.3/x', 'http://172.20.0.1/x', 'http://[fd12::1]/x']) {
+    assert.equal(isExternalUrl(url), true, url);
+    assert.deepEqual(linkExternality(url, { publicBaseUrl: PRIVATE }), { external: true, warning: 'public_base_url_private' }, url);
+  }
+});
+
 test('publicBaseState separates missing, invalid and ok', () => {
   for (const config of [{}, { publicBaseUrl: null }, { publicBaseUrl: '' }, { publicBaseUrl: '   ' }]) {
     const state = publicBaseState(config);
@@ -78,6 +109,13 @@ test('publicBaseState separates missing, invalid and ok', () => {
     assert.match(state.guidance, /publicBaseUrl/);
   }
   assert.deepEqual(publicBaseState({ publicBaseUrl: ` ${OK} ` }), { state: 'ok', value: OK, external: true });
+  const local = publicBaseState({ publicBaseUrl: LOCAL });
+  assert.equal(local.state, 'ok');
+  assert.equal(local.external, false);
+  assert.equal(local.warning, 'public_base_url_local');
+  assert.match(local.guidance, /publicBaseUrl/);
+  assert.deepEqual(publicBaseState({ publicBaseUrl: PRIVATE }),
+    { state: 'ok', value: PRIVATE, external: true, warning: 'public_base_url_private' });
 });
 
 test('linkExternality names why a link is not external', () => {
@@ -90,8 +128,10 @@ test('linkExternality names why a link is not external', () => {
 
 for (const [name, config, expected] of [
   ['ok', { publicBaseUrl: OK }, { state: 'ok', external: true, value: OK }],
-  ['missing', {}, { state: 'missing', external: false, value: null }],
-  ['invalid', { publicBaseUrl: NO_SCHEME }, { state: 'invalid', external: false, value: NO_SCHEME }],
+  ['missing', {}, { state: 'missing', external: false, value: null, warning: 'public_base_url_missing' }],
+  ['invalid', { publicBaseUrl: NO_SCHEME }, { state: 'invalid', external: false, value: NO_SCHEME, warning: 'public_base_url_invalid' }],
+  ['local', { publicBaseUrl: LOCAL }, { state: 'ok', external: false, value: LOCAL, warning: 'public_base_url_local' }],
+  ['private', { publicBaseUrl: PRIVATE }, { state: 'ok', external: true, value: PRIVATE, warning: 'public_base_url_private' }],
 ]) {
   test(`info over the local client reports ${name} and create/create_reveal flag their links`, async () => {
     await withControl(config, async (dataDir) => {
@@ -101,6 +141,7 @@ for (const [name, config, expected] of [
       assert.equal(publicBase.state, expected.state);
       assert.equal(publicBase.external, expected.external);
       assert.equal(publicBase.value, expected.value);
+      if (expected.state === 'ok') assert.equal(publicBase.warning, expected.warning);
 
       for (const [request, key] of [
         [{ operation: 'create', label: 'API token', ttlMs: 60_000 }, 'submitUrl'],
@@ -112,11 +153,7 @@ for (const [name, config, expected] of [
         assert.equal(typeof body[key], 'string');
         assert.equal(body.external, expected.external, `${request.operation} external`);
         assert.equal(body.external, isExternalUrl(body[key]), `${request.operation} flag matches its link`);
-        if (expected.external) {
-          assert.equal('warning' in body, false);
-        } else {
-          assert.equal(body.warning, `public_base_url_${expected.state}`);
-        }
+        assert.equal(body.warning, expected.warning, `${request.operation} warning`);
         assert.equal(res.stdout.includes('one-time value'), false, 'create must not echo the value');
       }
     });
@@ -166,6 +203,10 @@ test('share output flags whether shortUrl is external, in JSON and in text', () 
     [{}, {}, { external: false, warning: 'public_base_url_missing' }],
     [{ publicBaseUrl: NO_SCHEME }, {}, { external: false, warning: 'public_base_url_invalid' }],
     [{ publicBaseUrl: OK }, { PAGES_BASE_URL: '/relative' }, { external: false, warning: 'pages_base_url_not_absolute' }],
+    [{ publicBaseUrl: LOCAL }, {}, { external: false, warning: 'public_base_url_local' }],
+    [{ publicBaseUrl: PRIVATE }, {}, { external: true, warning: 'public_base_url_private' }],
+    [{ publicBaseUrl: OK }, { PAGES_BASE_URL: 'http://localhost:3000/pages' }, { external: false, warning: 'pages_base_url_local' }],
+    [{ publicBaseUrl: OK }, { PAGES_BASE_URL: PRIVATE }, { external: true, warning: 'pages_base_url_private' }],
   ];
   for (const [config, env, expected] of cases) {
     const fixture = shareFixture(config);
@@ -179,6 +220,7 @@ test('share output flags whether shortUrl is external, in JSON and in text', () 
 
     const text = pagesCliRun(fixture, ['share', 'ext/page', '--duration', '7d'], env);
     assert.equal(/Not external/.test(text), !expected.external, text);
+    assert.equal(/Private address/.test(text), expected.external && Boolean(expected.warning), text);
     fs.rmSync(fixture.home, { recursive: true, force: true });
   }
 });

@@ -141,8 +141,13 @@ Before giving any returned link to a person, decide from Pages itself, never by
 reading `config.json`: every `create`, `create_reveal` and share response
 carries `external`, and `{"operation":"info"}` on the same client returns
 `publicBase` (`state` `ok` / `missing` / `invalid`, `external`) for the running
-process. Only `external: true` links open for someone outside this machine.
-When it is `false`, do not send the link: ask the owner for the externally
+process. `external: true` means the link is an absolute http(s) URL in public
+form; it does not promise that every reader can reach it. Loopback, `0.0.0.0`
+and link-local hosts are `external: false` with `warning:
+"public_base_url_local"`. Private-network hosts (10/8, 172.16/12, 192.168/16,
+fc00::/7) stay `external: true` with `warning: "public_base_url_private"`: only
+people on the same network can open them, so send one only to such a reader.
+When `external` is `false`, do not send the link: ask the owner for the externally
 reachable absolute Pages base URL, set `publicBaseUrl` in
 `~/zylos/components/pages/config.json`, restart Pages (configuration applies
 only after a restart), and check `info` again. Never infer the URL from

@@ -147,7 +147,8 @@ function humanize(result) {
     return [
       `Share link created for: ${result.uri}`,
       `URL: ${result.shortUrl}`,
-      ...(result.external === false ? [`Not external (${result.warning}): this link opens only on this machine; set publicBaseUrl before sharing it`] : []),
+      ...(result.external === false ? [`Not external (${result.warning}): this link is not in public form; set an absolute public publicBaseUrl before sharing it`] : []),
+      ...(result.external === true && result.warning ? [`Private address (${result.warning}): only readers on the same network can open this link`] : []),
       `Duration: ${result.duration}`,
       `Expires: ${result.expiresAt ? new Date(Number(result.expiresAt)).toISOString() : 'never'}`,
       ...(result.protection?.type === 'password' ? [`Password (secret): ${result.protection.password}`] : []),
@@ -278,7 +279,9 @@ function shareSlugForUri(uri) {
 // can come from PAGES_BASE_URL, so the reason names that variable when it is set.
 function shareExternality(shortUrl, config) {
   const facts = linkExternality(shortUrl, config);
-  if (facts.external || !process.env.PAGES_BASE_URL) return facts;
+  if (!facts.warning || !process.env.PAGES_BASE_URL) return facts;
+  if (facts.warning === 'public_base_url_local') return { ...facts, warning: 'pages_base_url_local' };
+  if (facts.warning === 'public_base_url_private') return { ...facts, warning: 'pages_base_url_private' };
   return { external: false, warning: 'pages_base_url_not_absolute' };
 }
 
