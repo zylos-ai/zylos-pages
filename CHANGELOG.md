@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- Agents can tell whether a returned link opens for an external reader
+  without reading `config.json`. The secure-handoff client accepts
+  `{"operation":"info"}` and returns `publicBase` (`state` `ok` / `missing` /
+  `invalid`, `external`) for the configuration the running process loaded.
+  `create`, `create_reveal` and share responses carry `external` (and a
+  `warning` when it is `false`). `external: true` means an absolute http(s)
+  URL in public form: loopback, unspecified and link-local hosts are
+  `external: false` (`public_base_url_local`); private-network hosts stay
+  `external: true` with `public_base_url_private`. Links are still returned
+  unchanged.
+
 ## [0.19.5] - 2026-12-14
 
 ### Fixed
